@@ -2,11 +2,11 @@
 
 ## Flake outputs
 
-The flake exposes the runtime package and app, development shell, formatting and module-evaluation checks, and `nixosModules.traktor-m3u-sync` (`nixosModules.default` is an alias). Supported systems are `x86_64-linux` and `aarch64-linux`.
+The flake exposes the runtime package and app, development shell, formatting and module-evaluation checks, and `nixosModules.music-manager` (`nixosModules.default` is an alias). Supported systems are `x86_64-linux` and `aarch64-linux`.
 
 ## NixOS module
 
-All options live under `services.traktor-m3u-sync`. The module declares named state domains and independently triggerable action jobs. It creates no timer, path unit, consumer hook, or implicit Engine schedule.
+All options live under `services.music-manager`. The module declares named state domains and independently triggerable action jobs. It creates no timer, path unit, consumer hook, or implicit Engine schedule.
 
 ### Shared options
 
@@ -23,7 +23,7 @@ State paths must be absolute and distinct. At most one import job may rebuild a 
 
 ### Job options
 
-Job names must match `^[A-Za-z0-9][A-Za-z0-9_-]*$`; names are never silently rewritten. A job is exposed as `traktor-m3u-sync-<action>@<name>.service`.
+Job names must match `^[A-Za-z0-9][A-Za-z0-9_-]*$`; names are never silently rewritten. A job is exposed as `music-manager-<action>@<name>.service`.
 
 | Option | Type | Default | Description |
 |---|---|---|---|
@@ -57,7 +57,7 @@ Generated jobs receive one TOML file containing `[store]` from their referenced 
 Before:
 
 ```nix
-services.traktor-m3u-sync = {
+services.music-manager = {
   enable = true;
   store.path = "/var/lib/playlist-sync/library.db";
   m3u = {
@@ -74,9 +74,9 @@ services.traktor-m3u-sync = {
 After:
 
 ```nix
-services.traktor-m3u-sync = {
+services.music-manager = {
   enable = true;
-  package = inputs.traktor-m3u-sync.packages.${pkgs.system}.traktor-m3u-sync;
+  package = inputs.music-manager.packages.${pkgs.system}.music-manager;
   states.library.path = "/var/lib/playlist-sync/library.db";
   jobs.ingest = {
     action = "import";
@@ -93,7 +93,7 @@ services.traktor-m3u-sync = {
 A fan-out deployment adds exports to the same state:
 
 ```nix
-services.traktor-m3u-sync.jobs = {
+services.music-manager.jobs = {
   ingest.onSuccess = [ "itunes" "engine" ];
   itunes = {
     action = "export";
@@ -118,9 +118,9 @@ services.traktor-m3u-sync.jobs = {
 Start and inspect jobs directly:
 
 ```console
-systemctl start traktor-m3u-sync-import@ingest.service
-systemctl status traktor-m3u-sync-export@itunes.service
-journalctl -u traktor-m3u-sync-export@engine.service
+systemctl start music-manager-import@ingest.service
+systemctl status music-manager-export@itunes.service
+journalctl -u music-manager-export@engine.service
 ```
 
 `onSuccess` fan-out is asynchronous. Status `0` starts targets; status `1`, or status `2` from `--fail-on-warning`, does not. `onFailure` targets start when the instance fails instead. A downstream failure appears on that target unit and does not change the completed source result. `--dry-run` and `--fail-on-warning` belong in `extraArgs` as separate list items.
@@ -134,10 +134,10 @@ Engine DJ must remain closed for an Engine export. The module does not create, c
 Daily timer for one export:
 
 ```nix
-systemd.timers."traktor-m3u-sync-export@itunes" = {
+systemd.timers."music-manager-export@itunes" = {
   wantedBy = [ "timers.target" ];
   timerConfig = {
-    Unit = "traktor-m3u-sync-export@itunes.service";
+    Unit = "music-manager-export@itunes.service";
     OnCalendar = "03:00";
     Persistent = true;
   };
@@ -147,11 +147,11 @@ systemd.timers."traktor-m3u-sync-export@itunes" = {
 Path-triggered import:
 
 ```nix
-systemd.paths."traktor-m3u-sync-import@ingest" = {
+systemd.paths."music-manager-import@ingest" = {
   wantedBy = [ "paths.target" ];
   pathConfig = {
     PathModified = "/mnt/playlists/incoming";
-    Unit = "traktor-m3u-sync-import@ingest.service";
+    Unit = "music-manager-import@ingest.service";
   };
 };
 ```
@@ -160,12 +160,12 @@ Export before a consumer starts:
 
 ```nix
 systemd.services.navidrome = {
-  requires = [ "traktor-m3u-sync-export@navidrome.service" ];
-  after = [ "traktor-m3u-sync-export@navidrome.service" ];
+  requires = [ "music-manager-export@navidrome.service" ];
+  after = [ "music-manager-export@navidrome.service" ];
 };
 ```
 
-Coordinate Engine availability downstream rather than with a timer; for example, start `traktor-m3u-sync-export@engine.service` only after the operator or host automation has closed Engine DJ.
+Coordinate Engine availability downstream rather than with a timer; for example, start `music-manager-export@engine.service` only after the operator or host automation has closed Engine DJ.
 
 ## `traktor-nml-utils` packaging
 

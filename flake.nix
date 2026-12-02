@@ -1,5 +1,5 @@
 {
-  description = "Nix-first workspace for traktor-m3u-sync";
+  description = "Nix-first workspace for music-manager";
 
   inputs = {
     flake-parts.url = "github:hercules-ci/flake-parts";
@@ -24,8 +24,8 @@
       imports = [ treefmt-nix.flakeModule ];
 
       flake = {
-        nixosModules.traktor-m3u-sync = import ./nix/modules/traktor-m3u-sync.nix;
-        nixosModules.default = self.nixosModules.traktor-m3u-sync;
+        nixosModules.music-manager = import ./nix/modules/music-manager.nix;
+        nixosModules.default = self.nixosModules.music-manager;
       };
 
       perSystem =
@@ -39,8 +39,8 @@
           python = pkgs.python314;
           traktor-nml-utils = python.pkgs.callPackage ./nix/packages/traktor-nml-utils.nix { };
           pioneer-usb = pkgs.callPackage ./nix/packages/pioneer-usb.nix { };
-          traktor-m3u-sync = python.pkgs.buildPythonApplication {
-            pname = "traktor-m3u-sync";
+          music-manager = python.pkgs.buildPythonApplication {
+            pname = "music-manager";
             version = "0.1.0";
             pyproject = true;
             src = pkgs.lib.cleanSource ./.;
@@ -61,9 +61,9 @@
             doCheck = false;
             meta = {
               description = "Traktor NML to M3U playlist sync tool";
-              homepage = "https://github.com/wolkenarchitekt/traktor-m3u-sync";
+              homepage = "https://github.com/Shrub24/music-manager";
               license = pkgs.lib.licenses.gpl3Plus;
-              mainProgram = "traktor-m3u-sync";
+              mainProgram = "music-manager";
             };
           };
         in
@@ -79,7 +79,7 @@
                 evaled = nixpkgs.lib.nixosSystem {
                   inherit (pkgs) system;
                   modules = [
-                    self.nixosModules.traktor-m3u-sync
+                    self.nixosModules.music-manager
                     {
                       fileSystems."/" = {
                         device = "/dev/null";
@@ -87,9 +87,9 @@
                       };
                       boot.loader.grub.devices = [ "nodev" ];
 
-                      services.traktor-m3u-sync = {
+                      services.music-manager = {
                         enable = true;
-                        package = traktor-m3u-sync;
+                        package = music-manager;
                         supplementaryGroups = [ "media" ];
                         states.library.path = "/var/lib/playlist-sync/library.db";
                         jobs = {
@@ -175,8 +175,8 @@
                         };
                         refresh.dj = {
                           units = [
-                            "traktor-m3u-sync-import@ingest.service"
-                            "traktor-m3u-sync-usb-build@sc6000.service"
+                            "music-manager-import@ingest.service"
+                            "music-manager-usb-build@sc6000.service"
                           ];
                           reportFile = "/var/lib/playlist-sync/refresh.json";
                         };
@@ -185,21 +185,21 @@
                   ];
                 };
 
-                cfg = evaled.config.services.traktor-m3u-sync;
+                cfg = evaled.config.services.music-manager;
                 services = evaled.config.systemd.services;
-                ingest = services."traktor-m3u-sync-import@ingest";
-                itunes = services."traktor-m3u-sync-export@itunes";
-                rekordbox = services."traktor-m3u-sync-export@rekordbox";
-                engine = services."traktor-m3u-sync-export@engine";
-                external = services."traktor-m3u-sync-export@external";
-                reporting = services."traktor-m3u-sync-export@reporting";
-                usbBuild = services."traktor-m3u-sync-usb-build@sc6000";
-                usbPush = services."traktor-m3u-sync-usb-push-sc6000@";
-                refresh = services."traktor-m3u-sync-refresh-dj";
+                ingest = services."music-manager-import@ingest";
+                itunes = services."music-manager-export@itunes";
+                rekordbox = services."music-manager-export@rekordbox";
+                engine = services."music-manager-export@engine";
+                external = services."music-manager-export@external";
+                reporting = services."music-manager-export@reporting";
+                usbBuild = services."music-manager-usb-build@sc6000";
+                usbPush = services."music-manager-usb-push-sc6000@";
+                refresh = services."music-manager-refresh-dj";
                 refreshOk =
                   refresh.serviceConfig.User == "playlist-sync"
                   && nixpkgs.lib.hasInfix "build-report.json" (builtins.elemAt usbBuild.serviceConfig.ExecStart 1)
-                  && nixpkgs.lib.hasInfix "traktor-m3u-sync-usb-build@sc6000.service" evaled.config.security.polkit.extraConfig;
+                  && nixpkgs.lib.hasInfix "music-manager-usb-build@sc6000.service" evaled.config.security.polkit.extraConfig;
                 usbOk =
                   builtins.match ".*\"usb\" \"build\" \"--config\" .*" (
                     builtins.elemAt usbBuild.serviceConfig.ExecStart 1
@@ -208,10 +208,10 @@
                     builtins.match ".*\"usb\" \"push\" \"--config\" .* \"--root\" %I" usbPush.serviceConfig.ExecStart
                     != null
                   && usbPush.serviceConfig.User == "playlist-sync"
-                  && builtins.hasAttr "traktor-m3u-sync-usb-build@buildOnly" services
-                  && !(builtins.hasAttr "traktor-m3u-sync-usb-push-buildOnly@" services);
-                importTemplate = services."traktor-m3u-sync-import@";
-                exportTemplate = services."traktor-m3u-sync-export@";
+                  && builtins.hasAttr "music-manager-usb-build@buildOnly" services
+                  && !(builtins.hasAttr "music-manager-usb-push-buildOnly@" services);
+                importTemplate = services."music-manager-import@";
+                exportTemplate = services."music-manager-export@";
                 legacyAbsent =
                   !(builtins.hasAttr "store" cfg)
                   && !(builtins.hasAttr "import" cfg)
@@ -221,7 +221,7 @@
                 # that crash on minimal fixtures, same shape as NixOS top-level.
                 failedModuleMessages = nixpkgs.lib.concatMap (
                   assertion:
-                  if assertion.assertion || !nixpkgs.lib.hasPrefix "services.traktor-m3u-sync" assertion.message then
+                  if assertion.assertion || !nixpkgs.lib.hasPrefix "services.music-manager" assertion.message then
                     [ ]
                   else
                     [ assertion.message ]
@@ -229,11 +229,11 @@
                 negativeFixture = nixpkgs.lib.nixosSystem {
                   inherit (pkgs) system;
                   modules = [
-                    self.nixosModules.traktor-m3u-sync
+                    self.nixosModules.music-manager
                     {
-                      services.traktor-m3u-sync = {
+                      services.music-manager = {
                         enable = true;
-                        package = traktor-m3u-sync;
+                        package = music-manager;
                         states = {
                           one.path = "/var/lib/playlist-sync/one.db";
                           two.path = "/var/lib/playlist-sync/one.db";
@@ -283,18 +283,18 @@
                 };
                 negativeMessages = nixpkgs.lib.concatMap (
                   assertion:
-                  if assertion.assertion || !nixpkgs.lib.hasPrefix "services.traktor-m3u-sync" assertion.message then
+                  if assertion.assertion || !nixpkgs.lib.hasPrefix "services.music-manager" assertion.message then
                     [ ]
                   else
                     [ assertion.message ]
                 ) negativeFixture.config.assertions;
                 expectedNegativeMessages = [
-                  "services.traktor-m3u-sync.states must use distinct store paths."
-                  "services.traktor-m3u-sync.states allow at most one import job per state."
-                  "services.traktor-m3u-sync.jobs.cycleA.onSuccess reaches a cycle."
-                  "services.traktor-m3u-sync.jobs.cycleA.onFailure references a missing job."
-                  "services.traktor-m3u-sync.jobs.cycleB.onSuccess reaches a cycle."
-                  "services.traktor-m3u-sync.jobs.externalOverlap.configFile cannot be combined with selected-format generated settings."
+                  "services.music-manager.states must use distinct store paths."
+                  "services.music-manager.states allow at most one import job per state."
+                  "services.music-manager.jobs.cycleA.onSuccess reaches a cycle."
+                  "services.music-manager.jobs.cycleA.onFailure references a missing job."
+                  "services.music-manager.jobs.cycleB.onSuccess reaches a cycle."
+                  "services.music-manager.jobs.externalOverlap.configFile cannot be combined with selected-format generated settings."
                 ];
                 negativeOk =
                   nixpkgs.lib.all (msg: builtins.elem msg negativeMessages) expectedNegativeMessages
@@ -305,12 +305,12 @@
                   && importTemplate.serviceConfig.SupplementaryGroups == [ "media" ];
                 fanOutOk =
                   ingest.unitConfig.OnSuccess == [
-                    "traktor-m3u-sync-export@itunes.service"
-                    "traktor-m3u-sync-export@engine.service"
+                    "music-manager-export@itunes.service"
+                    "music-manager-export@engine.service"
                   ]
                   &&
                     itunes.unitConfig.OnFailure == [
-                      "traktor-m3u-sync-export@engine.service"
+                      "music-manager-export@engine.service"
                     ];
                 execOk =
                   builtins.match ".*\"import\" \"--format\" \"m3u\" \"--config\" .* \"--fail-on-warning\"" (
@@ -331,7 +331,7 @@
                   &&
                     builtins.match ".*\"--report-file\".*" (builtins.elemAt ingest.serviceConfig.ExecStart 1) == null;
               in
-              pkgs.runCommand "module-eval-test" { nativeBuildInputs = [ traktor-m3u-sync ]; } ''
+              pkgs.runCommand "module-eval-test" { nativeBuildInputs = [ music-manager ]; } ''
                 set -eu
                 ${
                   if failedModuleMessages == [ ] then
@@ -351,7 +351,7 @@
                 mkdir bin
                 printf '#!/bin/sh\nexit 0\n' > bin/systemctl
                 chmod +x bin/systemctl
-                if ! PATH="$PWD/bin:$PATH" traktor-m3u-sync refresh --config "$refresh_config" > loader.out 2>&1 \
+                if ! PATH="$PWD/bin:$PATH" music-manager refresh --config "$refresh_config" > loader.out 2>&1 \
                   && grep -q '^ERROR code=config_error' loader.out; then
                   echo "FAIL: packaged CLI rejected generated refresh config"
                   cat loader.out
@@ -360,7 +360,7 @@
 
                 usb_config=$(echo '${usbPush.serviceConfig.ExecStart}' | sed 's/.*"--config" "\([^"]*\)".*/\1/')
                 for command in build "push --root /stick"; do
-                  if traktor-m3u-sync usb $command --config "$usb_config" > loader.out 2>&1; then
+                  if music-manager usb $command --config "$usb_config" > loader.out 2>&1; then
                     echo "FAIL: CLI unexpectedly completed USB $command fixture"
                     exit 1
                   fi
@@ -385,7 +385,7 @@
                     *itunes*) format=itunes ;;
                     *rekordbox*) format=rekordbox ;;
                   esac
-                  if traktor-m3u-sync "$action" --format "$format" --config "$config_file" > loader.out 2>&1; then
+                  if music-manager "$action" --format "$format" --config "$config_file" > loader.out 2>&1; then
                     echo "FAIL: CLI unexpectedly completed fixture job"
                     exit 1
                   fi
@@ -402,8 +402,8 @@
           };
 
           packages = {
-            default = traktor-m3u-sync;
-            traktor-m3u-sync = traktor-m3u-sync;
+            default = music-manager;
+            music-manager = music-manager;
             engine-analysis-guest = pkgs.runCommand "engine-analysis-guest" { } ''
               install -D ${./windows/engine-analysis.ps1} $out/engine-analysis.ps1
             '';
@@ -413,7 +413,7 @@
 
           apps.default = {
             type = "app";
-            program = pkgs.lib.getExe traktor-m3u-sync;
+            program = pkgs.lib.getExe music-manager;
           };
 
           devShells.default = pkgs.mkShell {

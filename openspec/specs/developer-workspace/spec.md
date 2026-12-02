@@ -12,7 +12,7 @@ The repository SHALL provide a reproducible local developer workspace for the sy
 - **THEN** they can access the project's required Python, package-management, formatting, linting, typing, and testing tools without manual global setup
 
 ### Requirement: Standard Python project wiring
-The repository SHALL define a standard Python project layout and metadata for the `traktor_m3u_sync` package and the `traktor-m3u-sync` CLI entry point.
+The repository SHALL define a standard Python project layout and metadata for the `music_manager` package and the `music-manager` CLI entry point.
 
 #### Scenario: Local project metadata is present
 - **WHEN** a developer inspects the repository bootstrap files

@@ -6,7 +6,7 @@ import os
 import stat
 from pathlib import Path
 
-from traktor_m3u_sync.fs import write_atomic
+from music_manager.fs import write_atomic
 
 
 def test_replacement_preserves_existing_target_mode(tmp_path: Path) -> None:

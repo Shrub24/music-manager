@@ -10,7 +10,7 @@
 ## 2. Engine USB in the package
 
 - [x] 2.1 `usb build` and `usb push` commands from the spike, delivering to a stick root given per run
-- [x] 2.2 `services.traktor-m3u-sync.usb.<name>` build and push units in the module
+- [x] 2.2 `services.music-manager.usb.<name>` build and push units in the module
 - [ ] 2.2a Wire the units in nix-homelab: build after Engine analysis, push on demand
 - [ ] 2.3 A playlist change reaches the stick from one trigger; a repeat push sends no audio
 

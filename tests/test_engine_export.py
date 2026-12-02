@@ -25,26 +25,26 @@ from mutagen.id3 import APIC, COMM, ID3, TALB, TCON, TDRC, TIT2, TPE1, TPUB, Fra
 from PIL import Image
 from typer.testing import CliRunner
 
-from traktor_m3u_sync.cli import app
-from traktor_m3u_sync.config import (
+from music_manager.cli import app
+from music_manager.config import (
     ConfigError,
     EngineConfig,
     apply_export_overrides,
     load_config,
 )
-from traktor_m3u_sync.contracts import SyncResult
-from traktor_m3u_sync.formats.engine import exporter as engine_exporter
-from traktor_m3u_sync.formats.engine import writer as engine_writer
-from traktor_m3u_sync.formats.engine.exporter import EngineExporter
-from traktor_m3u_sync.formats.engine.writer import EngineWriteError, write_database
-from traktor_m3u_sync.model import Playlist, Track
-from traktor_m3u_sync.services import (
+from music_manager.contracts import SyncResult
+from music_manager.formats.engine import exporter as engine_exporter
+from music_manager.formats.engine import writer as engine_writer
+from music_manager.formats.engine.exporter import EngineExporter
+from music_manager.formats.engine.writer import EngineWriteError, write_database
+from music_manager.model import Playlist, Track
+from music_manager.services import (
     SUPPORTED_EXPORT_FORMATS,
     SUPPORTED_IMPORT_FORMATS,
     run_export,
     run_import,
 )
-from traktor_m3u_sync.store import PlaylistStore
+from music_manager.store import PlaylistStore
 
 RUNNER = CliRunner()
 
@@ -1485,7 +1485,7 @@ def _write_toml(tmp_path: Path, engine_text: str | None = None) -> Path:
     )
     if engine_text:
         text += f"\n{engine_text}"
-    path = tmp_path / "traktor-m3u-sync.toml"
+    path = tmp_path / "music-manager.toml"
     path.write_text(text, encoding="utf-8")
     return path
 

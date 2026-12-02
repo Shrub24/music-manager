@@ -12,8 +12,8 @@ from traktor_nml_utils import TraktorCollection
 from traktor_nml_utils.models.collection import Entrytype, Locationtype
 from typer.testing import CliRunner
 
-from traktor_m3u_sync.cli import app
-from traktor_m3u_sync.config import (
+from music_manager.cli import app
+from music_manager.config import (
     AppConfig,
     ConfigError,
     M3uConfig,
@@ -23,12 +23,12 @@ from traktor_m3u_sync.config import (
     apply_import_overrides,
     load_config,
 )
-from traktor_m3u_sync.formats.m3u.writer import M3uTrack, playlist_file_path, write_m3u8
-from traktor_m3u_sync.formats.nml.reader import load_collection, read_playlists
-from traktor_m3u_sync.paths.m3u import M3uPathMapping
-from traktor_m3u_sync.paths.traktor import PathTranslationError, TraktorPathMapping
-from traktor_m3u_sync.services import run_export, run_import
-from traktor_m3u_sync.store import PlaylistStore, StoreError, StoreNotPopulatedError
+from music_manager.formats.m3u.writer import M3uTrack, playlist_file_path, write_m3u8
+from music_manager.formats.nml.reader import load_collection, read_playlists
+from music_manager.paths.m3u import M3uPathMapping
+from music_manager.paths.traktor import PathTranslationError, TraktorPathMapping
+from music_manager.services import run_export, run_import
+from music_manager.store import PlaylistStore, StoreError, StoreNotPopulatedError
 
 RUNNER = CliRunner()
 
@@ -415,7 +415,7 @@ def test_nml_export_requires_library_root(tmp_path: Path) -> None:
 
 
 def test_import_cli_fails_when_library_root_missing(tmp_path: Path) -> None:
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         f'[store]\npath = "{tmp_path / "store.db"}"\n\n'
         f'[nml]\ncollection_path = "{tmp_path / "collection.nml"}"\n\n'
@@ -785,7 +785,7 @@ def _config_text(tmp_path: Path, collection: Path | None = None) -> str:
 
 def _write_config(tmp_path: Path, collection: Path | None = None) -> Path:
     _make_dirs(tmp_path)
-    path = tmp_path / "traktor-m3u-sync.toml"
+    path = tmp_path / "music-manager.toml"
     path.write_text(_config_text(tmp_path, collection), encoding="utf-8")
     return path
 

@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from traktor_m3u_sync.config import ConfigError, apply_export_overrides, load_config
-from traktor_m3u_sync.formats.rekordbox import RekordboxExporter
-from traktor_m3u_sync.model import Playlist, Track
-from traktor_m3u_sync.paths.uri import FileUriMapping
-from traktor_m3u_sync.services import run_export
-from traktor_m3u_sync.store import PlaylistStore
+from music_manager.config import ConfigError, apply_export_overrides, load_config
+from music_manager.formats.rekordbox import RekordboxExporter
+from music_manager.model import Playlist, Track
+from music_manager.paths.uri import FileUriMapping
+from music_manager.services import run_export
+from music_manager.store import PlaylistStore
 
 BASE = "file://localhost/M:/Music"
 

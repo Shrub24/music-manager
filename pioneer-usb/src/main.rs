@@ -1,4 +1,4 @@
-//! Writes a Pioneer USB library from a traktor-m3u-sync snapshot.
+//! Writes a Pioneer USB library from a music-manager snapshot.
 //!
 //! Grid, key and cues come from the snapshot unchanged; only the waveforms are computed,
 //! from the audio, and cached by file so each is analysed once. Comments are not exported;

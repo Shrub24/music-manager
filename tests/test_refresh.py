@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from traktor_m3u_sync.cli import app
+from music_manager.cli import app
 
 UNITS = ("fetch.service", "import.service", "analysis.service", "build.service")
 

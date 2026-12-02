@@ -20,25 +20,25 @@ from engine_blobs import REAL_BEAT_DATA, REAL_LOOPS, REAL_QUICK_CUES
 from paramiko import Channel, SFTPClient
 from typer.testing import CliRunner, Result
 
-from traktor_m3u_sync import cli
-from traktor_m3u_sync.config import UsbConfig, UsbDeviceConfig
-from traktor_m3u_sync.formats.engine import usb
-from traktor_m3u_sync.formats.engine.performance import (
+from music_manager import cli
+from music_manager.config import UsbConfig, UsbDeviceConfig
+from music_manager.formats.engine import usb
+from music_manager.formats.engine.performance import (
     QuickCue,
     decode_beat_data,
     decode_quick_cues,
     encode_beat_data,
     encode_quick_cues,
 )
-from traktor_m3u_sync.formats.engine.usb import DATABASE, EngineUsbError
-from traktor_m3u_sync.model.performance import Snapshot
-from traktor_m3u_sync.usb import generation
-from traktor_m3u_sync.usb import pioneer as pioneer_usb
-from traktor_m3u_sync.usb import sftp as delivery
-from traktor_m3u_sync.usb.generation import Entry, Generation
-from traktor_m3u_sync.usb.manager import Manager, marker
-from traktor_m3u_sync.usb.pioneer import DATABASES
-from traktor_m3u_sync.usb.sftp import MARKER, DeliveryError, StickState, enter_stick, pull, push
+from music_manager.formats.engine.usb import DATABASE, EngineUsbError
+from music_manager.model.performance import Snapshot
+from music_manager.usb import generation
+from music_manager.usb import pioneer as pioneer_usb
+from music_manager.usb import sftp as delivery
+from music_manager.usb.generation import Entry, Generation
+from music_manager.usb.manager import Manager, marker
+from music_manager.usb.pioneer import DATABASES
+from music_manager.usb.sftp import MARKER, DeliveryError, StickState, enter_stick, pull, push
 
 SCHEMA = (Path(__file__).parent / "fixtures" / "engine_3_0_2_schema.sql").read_text()
 SOURCE = uuid.UUID("8ae3af13-4aae-44e6-91c2-8abc483ba2c9")

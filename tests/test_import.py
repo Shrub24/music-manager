@@ -12,8 +12,8 @@ from traktor_nml_utils import TraktorCollection
 from traktor_nml_utils.models.collection import Nml, Nodetype
 from typer.testing import CliRunner
 
-from traktor_m3u_sync.cli import app
-from traktor_m3u_sync.config import (
+from music_manager.cli import app
+from music_manager.config import (
     AppConfig,
     ConfigError,
     M3uConfig,
@@ -23,16 +23,16 @@ from traktor_m3u_sync.config import (
     apply_import_overrides,
     load_config,
 )
-from traktor_m3u_sync.formats.m3u.parser import M3uReadError, read_import_tree, read_m3u8
-from traktor_m3u_sync.formats.nml.exporter import SandboxWriteError
-from traktor_m3u_sync.formats.nml.nodes import count_playlists, find_sandbox
-from traktor_m3u_sync.formats.nml.reader import load_collection
-from traktor_m3u_sync.model import Track
-from traktor_m3u_sync.model.identity import identify
-from traktor_m3u_sync.paths.m3u import M3uPathMapping, ReversePathTranslationError
-from traktor_m3u_sync.paths.traktor import CollectionIndex, TraktorPathMapping
-from traktor_m3u_sync.services import run_export, run_import
-from traktor_m3u_sync.store import PlaylistStore
+from music_manager.formats.m3u.parser import M3uReadError, read_import_tree, read_m3u8
+from music_manager.formats.nml.exporter import SandboxWriteError
+from music_manager.formats.nml.nodes import count_playlists, find_sandbox
+from music_manager.formats.nml.reader import load_collection
+from music_manager.model import Track
+from music_manager.model.identity import identify
+from music_manager.paths.m3u import M3uPathMapping, ReversePathTranslationError
+from music_manager.paths.traktor import CollectionIndex, TraktorPathMapping
+from music_manager.services import run_export, run_import
+from music_manager.store import PlaylistStore
 
 RUNNER = CliRunner()
 
@@ -380,7 +380,7 @@ def test_import_nonempty_source_without_playlists_warns_and_strict_exits_2(
     import_dir = tmp_path / "m3u"
     import_dir.mkdir()
     (import_dir / "readme.txt").write_text("no playlists here", encoding="utf-8")
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         f'[store]\npath = "{tmp_path / "store.db"}"\n\n'
         f'[m3u]\nlibrary_root = "../music"\nimport_dir = "{import_dir}"\n',
@@ -403,7 +403,7 @@ def test_import_nonempty_source_without_playlists_warns_and_strict_exits_2(
 def test_import_empty_source_dir_stays_silent_success(tmp_path: Path) -> None:
     import_dir = tmp_path / "m3u"
     import_dir.mkdir()
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         f'[store]\npath = "{tmp_path / "store.db"}"\n\n'
         f'[m3u]\nlibrary_root = "../music"\nimport_dir = "{import_dir}"\n',
@@ -483,7 +483,7 @@ def test_import_cli_writes_json_report(tmp_path: Path) -> None:
 
 def test_import_cli_summary_reports_warning_count(tmp_path: Path) -> None:
     _write_flat_m3u_fixture(tmp_path)
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         f'[store]\npath = "{tmp_path / "store.db"}"\n\n'
         "[nml]\n\n"
@@ -546,7 +546,7 @@ def test_import_cli_exits_nonzero_on_missing_config(tmp_path: Path) -> None:
 
 
 def test_import_cli_exits_nonzero_on_missing_import_dir(tmp_path: Path) -> None:
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         (
             f'[store]\npath = "{tmp_path / "store.db"}"\n\n'
@@ -565,7 +565,7 @@ def test_import_cli_exits_nonzero_on_missing_import_dir(tmp_path: Path) -> None:
 
 
 def test_import_cli_exits_nonzero_on_missing_import_directory(tmp_path: Path) -> None:
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         (
             f'[store]\npath = "{tmp_path / "store.db"}"\n\n'
@@ -597,7 +597,7 @@ def test_load_config_with_m3u_and_nml_sections(tmp_path: Path) -> None:
 
 
 def test_load_config_defaults_store_path(tmp_path: Path) -> None:
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         '[store]\n\n[nml]\ncollection_path = "/tmp/collection.nml"\n\n[m3u]\n',
         encoding="utf-8",
@@ -605,11 +605,11 @@ def test_load_config_defaults_store_path(tmp_path: Path) -> None:
 
     config = load_config(config_path)
 
-    assert config.store.path == Path("~/.local/state/traktor-m3u-sync/store.db").expanduser()
+    assert config.store.path == Path("~/.local/state/music-manager/store.db").expanduser()
 
 
 def test_load_config_defaults_sandbox_name(tmp_path: Path) -> None:
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         f'[store]\npath = "{tmp_path / "store.db"}"\n\n'
         '[nml]\ncollection_path = "/tmp/collection.nml"\n\n'
@@ -624,7 +624,7 @@ def test_load_config_defaults_sandbox_name(tmp_path: Path) -> None:
 
 
 def test_load_config_allows_missing_nml_collection_path(tmp_path: Path) -> None:
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         "[store]\n\n[nml]\n\n[m3u]\n",
         encoding="utf-8",
@@ -636,7 +636,7 @@ def test_load_config_allows_missing_nml_collection_path(tmp_path: Path) -> None:
 
 
 def test_nml_commands_require_collection_path(tmp_path: Path) -> None:
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         "[store]\n\n[nml]\n\n[m3u]\n",
         encoding="utf-8",
@@ -654,7 +654,7 @@ def test_m3u_import_works_without_nml_collection_path(tmp_path: Path) -> None:
     import_dir = tmp_path / "m3u"
     import_dir.mkdir()
     _write_flat_m3u_fixture(import_dir)
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         f'[store]\npath = "{tmp_path / "store.db"}"\n\n'
         "[nml]\n\n"
@@ -872,14 +872,14 @@ def _write_config_file(tmp_path: Path, write_m3u: Callable[[Path], None]) -> Pat
     collection_path = _write_importable_collection(tmp_path)
     _prepare_dirs(tmp_path)
     write_m3u(tmp_path / "m3u")
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(_config_text(tmp_path, collection_path), encoding="utf-8")
     return config_path
 
 
 def _write_and_load(tmp_path: Path, write_m3u: Callable[[Path], None]) -> AppConfig:
     _write_config_file(tmp_path, write_m3u)
-    return load_config(tmp_path / "traktor-m3u-sync.toml")
+    return load_config(tmp_path / "music-manager.toml")
 
 
 def _prepare_dirs(tmp_path: Path) -> None:

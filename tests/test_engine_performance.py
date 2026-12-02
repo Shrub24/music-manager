@@ -15,8 +15,8 @@ import pytest
 from engine_blobs import REAL_BEAT_DATA, REAL_LOOPS, REAL_QUICK_CUES
 from typer.testing import CliRunner
 
-from traktor_m3u_sync.cli import app
-from traktor_m3u_sync.formats.engine.performance import (
+from music_manager.cli import app
+from music_manager.formats.engine.performance import (
     EnginePerformanceError,
     capture,
     decode_beat_data,
@@ -27,8 +27,8 @@ from traktor_m3u_sync.formats.engine.performance import (
     encode_quick_cues,
     engine_key,
 )
-from traktor_m3u_sync.formats.engine.writer import EngineWriteError
-from traktor_m3u_sync.model.performance import (
+from music_manager.formats.engine.writer import EngineWriteError
+from music_manager.model.performance import (
     Color,
     Cue,
     Key,

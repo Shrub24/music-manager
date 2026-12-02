@@ -23,13 +23,13 @@ test:
     uv run pytest
 
 run-export:
-    uv run traktor-m3u-sync export --config traktor-m3u-sync.toml
+    uv run music-manager export --config music-manager.toml
 
 check: fmt-check lint type test
 
 # Nix runtime artifact validation
 pkg-build:
-	nix build .#packages.x86_64-linux.traktor-m3u-sync --no-link --print-out-paths
+	nix build .#packages.x86_64-linux.music-manager --no-link --print-out-paths
 
 app-run:
 	nix run .#default -- --help

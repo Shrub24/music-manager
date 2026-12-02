@@ -1,4 +1,4 @@
-# traktor-m3u-sync
+# music-manager
 
 CLI worker for synchronizing Traktor Pro playlist collections (`collection.nml`) and standard
 UTF-8 `.m3u8` playlists through a local store, with additional export to iTunes XML, rekordbox
@@ -41,13 +41,13 @@ just check
 
 ## Configuration
 
-Create a TOML config file such as `traktor-m3u-sync.toml`. Sections are per format, not per
+Create a TOML config file such as `music-manager.toml`. Sections are per format, not per
 command direction, and each format owns its library root. Commands validate only the fields of
 the formats they select — M3U-to-iTunes needs no NML configuration:
 
 ```toml
 [store]
-path = "~/.local/state/traktor-m3u-sync/store.db"   # optional, this is the default
+path = "~/.local/state/music-manager/store.db"   # optional, this is the default
 
 [nml]
 collection_path = "/path/to/collection.nml"
@@ -87,36 +87,36 @@ managed_root = "Playlist Sync"                      # optional, this is the defa
 
 ```bash
 # source -> store
-traktor-m3u-sync import --format nml --config traktor-m3u-sync.toml
-traktor-m3u-sync import --format m3u --config traktor-m3u-sync.toml
+music-manager import --format nml --config music-manager.toml
+music-manager import --format m3u --config music-manager.toml
 
 # store -> target (fails fast if the store is empty: run an import first)
-traktor-m3u-sync export --format m3u --config traktor-m3u-sync.toml
-traktor-m3u-sync export --format nml --config traktor-m3u-sync.toml
-traktor-m3u-sync export --format itunes --config traktor-m3u-sync.toml
-traktor-m3u-sync export --format rekordbox --config traktor-m3u-sync.toml
-traktor-m3u-sync export --format engine --config traktor-m3u-sync.toml
+music-manager export --format m3u --config music-manager.toml
+music-manager export --format nml --config music-manager.toml
+music-manager export --format itunes --config music-manager.toml
+music-manager export --format rekordbox --config music-manager.toml
+music-manager export --format engine --config music-manager.toml
 
 # which managed Engine tracks have saved analysis (read-only; safe while Engine is open)
-traktor-m3u-sync engine-analysis --config traktor-m3u-sync.toml
+music-manager engine-analysis --config music-manager.toml
 ```
 
 Per-command overrides:
 
 ```bash
-traktor-m3u-sync import --format m3u \
-  --config traktor-m3u-sync.toml \
+music-manager import --format m3u \
+  --config music-manager.toml \
   --store /tmp/store.db \
   --collection /path/to/collection.nml \
   --import-dir /path/to/incoming
 
-traktor-m3u-sync export --format nml \
-  --config traktor-m3u-sync.toml \
+music-manager export --format nml \
+  --config music-manager.toml \
   --collection /path/to/collection.nml \
   --sandbox-name "My Sandbox"
 
-traktor-m3u-sync export --format itunes \
-  --config traktor-m3u-sync.toml \
+music-manager export --format itunes \
+  --config music-manager.toml \
   --output-file "/path/to/iTunes Music Library.xml" \
   --location-base "file://localhost/M:/Music" \
   --check-base-path /path/to/music
@@ -124,8 +124,8 @@ traktor-m3u-sync export --format itunes \
 # --output-file, --location-base and --check-base-path apply to the selected format
 # (itunes or rekordbox) and leave the other section unchanged.
 
-traktor-m3u-sync export --format engine \
-  --config traktor-m3u-sync.toml \
+music-manager export --format engine \
+  --config music-manager.toml \
   --engine-database "/mnt/engine/Engine Library/Database2/m.db" \
   --engine-track-prefix ".." \
   --engine-managed-root "Playlist Sync"
@@ -162,23 +162,23 @@ systemd timer examples, and `traktor-nml-utils` packaging notes).
 ### Build the package
 
 ```bash
-nix build .#packages.x86_64-linux.traktor-m3u-sync
-./result/bin/traktor-m3u-sync --help
+nix build .#packages.x86_64-linux.music-manager
+./result/bin/music-manager --help
 ```
 
 ### Run via `nix run`
 
 ```bash
-nix run .#default -- import --format nml --config traktor-m3u-sync.toml
-nix run .#default -- export --format m3u --config traktor-m3u-sync.toml
+nix run .#default -- import --format nml --config music-manager.toml
+nix run .#default -- export --format m3u --config music-manager.toml
 ```
 
 ### NixOS module
 
-The flake exposes `nixosModules.traktor-m3u-sync` with declarative service
+The flake exposes `nixosModules.music-manager` with declarative service
 configuration. The module renders one TOML config per job into the Nix store
 and runs a systemd template-instance service per declared job
-(`traktor-m3u-sync-<action>@<job>.service`). See
+(`music-manager-<action>@<job>.service`). See
 [docs/nix-deployment.md](docs/nix-deployment.md) for the option reference.
 
 #### Config override
@@ -187,14 +187,14 @@ Set a job's `configFile` to use an externally managed TOML file instead of
 rendering from Nix options:
 
 ```nix
-services.traktor-m3u-sync = {
+services.music-manager = {
   enable = true;
   states.library.path = "/var/lib/playlist-sync/library.db";
   jobs.export-m3u = {
     action = "export";
     state = "library";
     format = "m3u";
-    configFile = "/etc/traktor-m3u-sync/config.toml";
+    configFile = "/etc/music-manager/config.toml";
   };
 };
 ```
@@ -208,19 +208,19 @@ settings. The job `format` is still required — it is passed to the CLI as
 
 #### Refresh
 
-`refresh.<name>.units` generates `traktor-m3u-sync-refresh-<name>.service`, which starts
+`refresh.<name>.units` generates `music-manager-refresh-<name>.service`, which starts
 the listed units in order and stops at the first failure. Each unit keeps its own identity
 and conflicts; a polkit rule lets the worker identity start only those units. USB build
 units write `build-report.json` in their output directory, attached to their step, so a
 format that failed while another published reports `partial`. `reportFile` records the run.
 
 ```nix
-services.traktor-m3u-sync.refresh.dj = {
+services.music-manager.refresh.dj = {
   units = [
-    "traktor-m3u-sync-import@navidrome.service"
-    "traktor-m3u-sync-export@engine.service"
+    "music-manager-import@navidrome.service"
+    "music-manager-export@engine.service"
     "engine-dj-analysis.service"
-    "traktor-m3u-sync-usb-build@dj.service"
+    "music-manager-usb-build@dj.service"
   ];
   reportFile = "/var/lib/playlist-sync/refresh.json";
 };
@@ -380,7 +380,7 @@ eject the stick on the device before unplugging it.
 With Engine closed, use the same USB config to make the XML:
 
 ```sh
-traktor-m3u-sync usb rekordbox-xml --config ./usb.toml \
+music-manager usb rekordbox-xml --config ./usb.toml \
   --output-file ./rekordbox-reference.xml \
   --location-base 'file://localhost/M:/Engine%20Library'
 ```
@@ -404,7 +404,7 @@ exporting. The playlist-store `export --format rekordbox` is unchanged.
 
 ```
 .
-├── src/traktor_m3u_sync/   # Python package (CLI entry point)
+├── src/music_manager/   # Python package (CLI entry point)
 ├── tests/                  # pytest test suite
 ├── nix/
 │   ├── packages/           # Nix package definitions (traktor-nml-utils)
@@ -420,7 +420,7 @@ exporting. The playlist-store `export --format rekordbox` is unchanged.
 
 ## Architecture
 
-Store-mediated layers, each a dedicated module under `src/traktor_m3u_sync/`:
+Store-mediated layers, each a dedicated module under `src/music_manager/`:
 
 1. **Config** — format-based TOML sections and per-command overrides
 2. **Model** — frozen playlist/track dataclasses plus identity normalization

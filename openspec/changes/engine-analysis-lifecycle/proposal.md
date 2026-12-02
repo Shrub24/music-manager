@@ -11,7 +11,7 @@ dialog handling for a specific guest, and triggers stay downstream.
 
 ## What
 
-- `traktor-m3u-sync engine-analysis` prints JSON mapping each track in the managed Engine
+- `music-manager engine-analysis` prints JSON mapping each track in the managed Engine
   subtree to whether its analysis (`isAnalyzed` and a saved beat grid) is saved. It is
   read-only, safe while Engine holds the database, takes the same `--engine-database` and
   `--engine-managed-root` flags as the export, and exits 75 when the database stays locked.

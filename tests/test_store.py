@@ -8,12 +8,12 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import pytest
 from traktor_nml_utils.models.collection import Nml, Nodetype
 
-from traktor_m3u_sync.formats.nml.exporter import NmlExporter
-from traktor_m3u_sync.formats.nml.reader import load_collection
-from traktor_m3u_sync.model import Playlist, Track
-from traktor_m3u_sync.model.identity import identify, identify_playlists, normalize_identity
-from traktor_m3u_sync.paths.traktor import TraktorPathMapping
-from traktor_m3u_sync.store import (
+from music_manager.formats.nml.exporter import NmlExporter
+from music_manager.formats.nml.reader import load_collection
+from music_manager.model import Playlist, Track
+from music_manager.model.identity import identify, identify_playlists, normalize_identity
+from music_manager.paths.traktor import TraktorPathMapping
+from music_manager.store import (
     SCHEMA_VERSION,
     PlaylistStore,
     StoreError,
@@ -254,9 +254,9 @@ def test_nml_store_nml_is_invertible(tmp_path: Path) -> None:
 
 def test_nml_store_m3u_is_invertible(tmp_path: Path) -> None:
     """Store tracks survive the M3U leg unchanged apart from path spelling."""
-    from traktor_m3u_sync.formats.m3u.exporter import M3uExporter
-    from traktor_m3u_sync.formats.m3u.importer import M3uImporter
-    from traktor_m3u_sync.paths.m3u import M3uPathMapping
+    from music_manager.formats.m3u.exporter import M3uExporter
+    from music_manager.formats.m3u.importer import M3uImporter
+    from music_manager.paths.m3u import M3uPathMapping
 
     collection_path = _write_invertible_collection(tmp_path)
     traktor = TraktorPathMapping(_nml_root())
@@ -297,7 +297,7 @@ def _m3u_root() -> PurePosixPath:
 
 def _playlists_from(collection_path: Path, mapping: TraktorPathMapping) -> tuple[Playlist, ...]:
     """The importer, not the raw reader, is what hands identified tracks to the store."""
-    from traktor_m3u_sync.formats.nml.importer import NmlImporter
+    from music_manager.formats.nml.importer import NmlImporter
 
     return tuple(NmlImporter(mapping, collection_path).read().playlists)
 
@@ -316,7 +316,7 @@ def _sandbox_folder_names(nml: Nml, sandbox_name: str) -> list[str]:
 
 
 def _sandbox_node(nml: Nml, sandbox_name: str) -> Nodetype | None:
-    from traktor_m3u_sync.formats.nml.nodes import find_sandbox
+    from music_manager.formats.nml.nodes import find_sandbox
 
     if nml.playlists is None or nml.playlists.node is None:
         return None

@@ -34,7 +34,7 @@ rustPlatform.buildRustPackage {
     LIBSQLITE3_SYS_USE_PKG_CONFIG = "1";
   };
   meta = {
-    description = "Pioneer USB library writer for traktor-m3u-sync snapshots";
+    description = "Pioneer USB library writer for music-manager snapshots";
     license = lib.licenses.gpl3Plus;
     mainProgram = "pioneer-usb";
   };

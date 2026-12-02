@@ -1,4 +1,4 @@
-from traktor_m3u_sync.cli import app
+from music_manager.cli import app
 
 
 def test_cli_app_exists() -> None:

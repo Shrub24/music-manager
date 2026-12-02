@@ -23,8 +23,8 @@
 - `just` exposes canonical project commands.
 - `lefthook` provides lightweight local hook automation.
 - TOML is the config file format.
-- Package name: `traktor_m3u_sync`
-- CLI name: `traktor-m3u-sync`
+- Package name: `music_manager`
+- CLI name: `music-manager`
 - License: GPL-3.0-or-later
 
 ## Repo workflow
@@ -43,9 +43,9 @@
 
 ## Deployment surfaces
 
-- The flake exposes a runtime package (`packages.<system>.traktor-m3u-sync`) built with `buildPythonApplication`.
+- The flake exposes a runtime package (`packages.<system>.music-manager`) built with `buildPythonApplication`.
 - A flake app (`apps.<system>.default`) wraps the package for `nix run` convenience.
-- A NixOS module (`nixosModules.traktor-m3u-sync`) provides named state domains and independently triggerable import/export jobs through shared systemd templates.
+- A NixOS module (`nixosModules.music-manager`) provides named state domains and independently triggerable import/export jobs through shared systemd templates.
 - The module renders one TOML config per generated job from its referenced state and selected format; a job-level `configFile` may provide externally managed TOML instead.
 - Orchestration policy (timers, path units, consumer hooks, and Engine availability coordination) is intentionally excluded from the base module — downstream consumers attach it through standard NixOS mechanisms.
 - The TOML config contract remains the primary CLI interface; the module's Nix-level options map 1:1 to the same TOML structure.

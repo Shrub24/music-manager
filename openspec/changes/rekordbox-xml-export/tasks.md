@@ -15,4 +15,4 @@
 
 ## 3. Docs
 
-- [x] 3.1 Update `README.md`, `ARCHITECTURE.md`, `PLAN.md`, `docs/nix-deployment.md` and `traktor-m3u-sync.example.toml`
+- [x] 3.1 Update `README.md`, `ARCHITECTURE.md`, `PLAN.md`, `docs/nix-deployment.md` and `music-manager.example.toml`

@@ -6,7 +6,7 @@
 
 Engine export is implemented and live-validated against Engine DJ 5.0: direct stdlib `sqlite3` writes one existing M: media-drive `m.db` (schema 3.0.2), matches existing Engine tracks and, when `check_base_path` sees the file, inserts unknown ones as unanalyzed rows carrying their tags, embedded album art and artwork thumbnails (`engine-track-insertion`). It owns one managed `Playlist Sync` subtree and publishes only while Engine DJ is closed via stage, backup, validation, and atomic replacement. L: mirroring, Engine import, and metadata enrichment remain deferred.
 
-Next up: **Phase 3 — Refinement and operational polish**.
+Next up: **music-manager** (`openspec/changes/music-manager`): the project grows from a sync worker into a companion app — delivery plans executed next to the stick, runs with shared reports, a tailnet-only control plane on home-forge and a Tauri app for Linux desktop and Android, gated by an Android feasibility spike.
 
 ## Phase plan
 
@@ -33,7 +33,7 @@ Sub-areas:
 4. **Path translation (export direction)** — convert Traktor `VOLUME`/`DIR`/`FILE` with `/:` separators into clean Unix paths using configurable path mappings
 5. **M3U8 generation** — write `#EXTM3U` + `#EXTINF` per track, one `.m3u8` per playlist
 6. **Directory hierarchy** — mirror Traktor playlist folder structure as subdirectories on disk
-7. **CLI wiring** — `traktor-m3u-sync export --collection <nml> --output-dir <dir>`
+7. **CLI wiring** — `music-manager export --collection <nml> --output-dir <dir>`
 8. **Config** — TOML config for path mappings and export settings
 
 ### Phase 2 — Sandbox import foundation ✓
@@ -49,7 +49,7 @@ Sub-areas:
 4. **Sandbox node rebuild** — locate or create the designated sandbox `NODE TYPE="FOLDER"` in the playlist tree, clear its children, rebuild from M3U state
 5. **Unmatched track handling** — skip and log unmatched tracks; produce an import report file
 6. **Safe NML write-back** — use `traktor-nml-utils` save with backup-before-write, validate output round-trips
-7. **CLI wiring** — `traktor-m3u-sync import --m3u-dir <dir> --collection <nml>`
+7. **CLI wiring** — `music-manager import --m3u-dir <dir> --collection <nml>`
 8. **Import report** — structured summary: matched, skipped, warnings
 
 ### Phase 3 — Refinement and operational polish
@@ -103,7 +103,7 @@ These are explicitly out of scope until Phases 1–3 prove the core loop:
 - `traktor-nml-utils` (v4.0.0+) is the primary NML parsing library. If xsdata write round-tripping proves fragile, fall back to direct `lxml` writes using the same models as reference.
 - TOML is the config format.
 - The SQLite store is a rebuildable cache, never a source of truth; any format can repopulate it.
-- Package: `traktor_m3u_sync`, CLI: `traktor-m3u-sync`.
+- Package: `music_manager`, CLI: `music-manager`.
 
 ## Change discipline
 

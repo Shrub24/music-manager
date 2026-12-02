@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from traktor_m3u_sync.cli import app
-from traktor_m3u_sync.config import (
+from music_manager.cli import app
+from music_manager.config import (
     AppConfig,
     ConfigError,
     LibraryXmlConfig,
@@ -21,13 +21,13 @@ from traktor_m3u_sync.config import (
     apply_export_overrides,
     load_config,
 )
-from traktor_m3u_sync.formats.itunes import exporter as itunes_exporter
-from traktor_m3u_sync.formats.itunes.exporter import ItunesExporter
-from traktor_m3u_sync.model import Playlist, Track
-from traktor_m3u_sync.model.identity import identify
-from traktor_m3u_sync.paths.uri import FileUriError, FileUriMapping
-from traktor_m3u_sync.services import run_export, run_import
-from traktor_m3u_sync.store import StoreNotPopulatedError
+from music_manager.formats.itunes import exporter as itunes_exporter
+from music_manager.formats.itunes.exporter import ItunesExporter
+from music_manager.model import Playlist, Track
+from music_manager.model.identity import identify
+from music_manager.paths.uri import FileUriError, FileUriMapping
+from music_manager.services import run_export, run_import
+from music_manager.store import StoreNotPopulatedError
 
 RUNNER = CliRunner()
 
@@ -45,7 +45,7 @@ def test_export_writes_minimal_plus_plist_document(tmp_path: Path) -> None:
 
     assert document["Major Version"] == 1
     assert document["Minor Version"] == 1
-    assert document["Application Version"] == "traktor-m3u-sync"
+    assert document["Application Version"] == "music-manager"
     assert re.search(r"<date>\d{4}-\d{2}-\d{2}T[\d:]+Z</date>", _xml(tmp_path))
     assert document["Music Folder"] == f"file://{base}/"
     assert PERSISTENT_ID.match(document["Library Persistent ID"])
@@ -464,7 +464,7 @@ def test_m3u_import_then_itunes_export_keeps_referential_integrity(
 def test_m3u_import_to_itunes_export_needs_no_nml_configuration(tmp_path: Path) -> None:
     (tmp_path / "in").mkdir()
     _write_m3u_fixture(tmp_path)
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(
         f'[store]\npath = "{tmp_path / "store.db"}"\n\n'
         f'[m3u]\nlibrary_root = "../music"\nimport_dir = "{tmp_path / "in"}"\n\n'
@@ -578,7 +578,7 @@ def test_m3u_and_nml_commands_ignore_missing_itunes(tmp_path: Path) -> None:
 
 
 def test_itunes_export_rejects_relative_location_base(tmp_path: Path) -> None:
-    config_path = tmp_path / "traktor-m3u-sync.toml"
+    config_path = tmp_path / "music-manager.toml"
     config_path.write_text(_config_text(tmp_path, location_base="music"), encoding="utf-8")
     config = load_config(config_path)
 
@@ -748,7 +748,7 @@ def _write_config(tmp_path: Path, *, with_itunes: bool = True) -> Path:
     (tmp_path / "in").mkdir(exist_ok=True)
     (tmp_path / "out").mkdir(exist_ok=True)
     _write_m3u_fixture(tmp_path)
-    path = tmp_path / "traktor-m3u-sync.toml"
+    path = tmp_path / "music-manager.toml"
     path.write_text(_config_text(tmp_path, with_itunes=with_itunes), encoding="utf-8")
     return path
 

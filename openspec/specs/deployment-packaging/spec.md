@@ -1,15 +1,15 @@
 ## Purpose
 
-Provide a Nix-native runtime package, flake app, declarative NixOS module integration, and TOML-rendering support for deploying `traktor-m3u-sync` without relying on the development shell.
+Provide a Nix-native runtime package, flake app, declarative NixOS module integration, and TOML-rendering support for deploying `music-manager` without relying on the development shell.
 
 ## Requirements
 
 ### Requirement: Provide a Nix-native runtime package
-The project SHALL expose a Nix-native runtime package for the `traktor-m3u-sync` CLI as a flake package output separate from the development shell.
+The project SHALL expose a Nix-native runtime package for the `music-manager` CLI as a flake package output separate from the development shell.
 
 #### Scenario: Build runtime package from the flake
 - **WHEN** an operator builds the default package from the flake
-- **THEN** the result contains the `traktor-m3u-sync` executable and its runtime dependencies
+- **THEN** the result contains the `music-manager` executable and its runtime dependencies
 - **AND** does not depend on the development shell to run the application
 
 #### Scenario: Build the Pioneer USB helper through the NixOS module
@@ -21,7 +21,7 @@ The project SHALL expose a flake app that runs the packaged CLI through `nix run
 
 #### Scenario: Run packaged CLI through flake app
 - **WHEN** an operator runs the default flake app
-- **THEN** the system launches the packaged `traktor-m3u-sync` executable
+- **THEN** the system launches the packaged `music-manager` executable
 - **AND** uses the same packaged runtime artifact exposed by the flake package output
 
 ### Requirement: Provide declarative NixOS service integration

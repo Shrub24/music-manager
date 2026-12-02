@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "traktor-m3u-sync"
+name = "music-manager"
 version = "0.1.0"
 description = "Nix-first CLI worker for synchronizing Traktor playlists with M3U8 files."
 readme = "README.md"
@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.scripts]
-traktor-m3u-sync = "traktor_m3u_sync.cli:main"
+music-manager = "music_manager.cli:main"
 
 [dependency-groups]
 dev = [
@@ -29,7 +29,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/traktor_m3u_sync"]
+packages = ["src/music_manager"]
 
 [tool.pyright]
 include = ["src", "tests"]

@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from traktor_m3u_sync.cli import app
-from traktor_m3u_sync.formats.engine.analysis import managed_analysis_saved
-from traktor_m3u_sync.formats.engine.writer import EngineWriteError
+from music_manager.cli import app
+from music_manager.formats.engine.analysis import managed_analysis_saved
+from music_manager.formats.engine.writer import EngineWriteError
 
 RUNNER = CliRunner()
 
