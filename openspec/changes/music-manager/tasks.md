@@ -2,7 +2,7 @@
 
 - [x] 1.1 Rename package, CLI, flake outputs, NixOS module, units, docs and live OpenSpec specs to music-manager; keep archived changes unchanged.
 - [x] 1.2 Update nix-homelab input, option and unit references; verify home-forge builds.
-- [ ] 1.3 Rename the GitHub repository (operator step) and point the homelab input at it.
+- [x] 1.3 Rename the GitHub repository (operator step) and point the homelab input at it.
 
 ## 2. Feasibility spike
 
