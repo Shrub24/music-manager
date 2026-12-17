@@ -4,9 +4,9 @@ import curses
 from dataclasses import dataclass
 
 from . import review_report
+from .delivery import PushResult
 from .manager import OPERATION_ERRORS as _OPERATION_ERRORS
 from .manager import Manager, PlaylistPath, Playlists, marker
-from .sftp import PushResult
 
 _LABEL = {"engine": "Engine DJ", "pioneer": "rekordbox"}
 

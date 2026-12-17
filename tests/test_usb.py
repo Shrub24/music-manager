@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import socket
 import sqlite3
 import subprocess
 import uuid
-from collections.abc import Iterator
 from contextlib import closing, nullcontext
 from dataclasses import replace
 from pathlib import Path
@@ -17,11 +14,12 @@ from typing import cast
 
 import pytest
 from engine_blobs import REAL_BEAT_DATA, REAL_LOOPS, REAL_QUICK_CUES
-from paramiko import Channel, SFTPClient
+from paramiko import SFTPClient
+from stick import RecordingStick
 from typer.testing import CliRunner, Result
 
 from music_manager import cli
-from music_manager.config import UsbConfig, UsbDeviceConfig
+from music_manager.config import UsbConfig
 from music_manager.formats.engine import usb
 from music_manager.formats.engine.performance import (
     QuickCue,
@@ -34,11 +32,14 @@ from music_manager.formats.engine.usb import DATABASE, EngineUsbError
 from music_manager.model.performance import Snapshot
 from music_manager.usb import generation
 from music_manager.usb import pioneer as pioneer_usb
-from music_manager.usb import sftp as delivery
+from music_manager.usb import sftp as ssh_delivery
+from music_manager.usb.delivery import StickState, pull, push
+from music_manager.usb.executor import DeliveryError
 from music_manager.usb.generation import Entry, Generation
 from music_manager.usb.manager import Manager, marker
 from music_manager.usb.pioneer import DATABASES
-from music_manager.usb.sftp import MARKER, DeliveryError, StickState, enter_stick, pull, push
+from music_manager.usb.plan import STAGING
+from music_manager.usb.sftp import MARKER, SshExecutor, enter_stick
 
 SCHEMA = (Path(__file__).parent / "fixtures" / "engine_3_0_2_schema.sql").read_text()
 SOURCE = uuid.UUID("8ae3af13-4aae-44e6-91c2-8abc483ba2c9")
@@ -143,7 +144,7 @@ def test_assemble_selected_playlists_from_prepared_engine_library(tmp_path: Path
 
 
 def test_manager_delivers_selected_playlists_only_after_confirmation(
-    tmp_path: Path, stick: tuple[_Stick, Path], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, stick: tuple[_Harness, Path]
 ) -> None:
     client, root = stick
     library = Library(tmp_path)
@@ -155,17 +156,12 @@ def test_manager_delivers_selected_playlists_only_after_confirmation(
     output = tmp_path / "exports"
     _build(library, output / "engine")
     manager = Manager(
-        UsbConfig(library.path, output, "Sync", ("engine",)),
-        UsbDeviceConfig(
-            "unused", "unused", tmp_path / "key", tmp_path / "hosts", tmp_path / "state"
-        ),
+        UsbConfig(library.path, output, tmp_path / "state", "Sync", ("engine",)),
+        tmp_path / "state",
         str(root),
+        lambda: nullcontext(client.executor),
     )
 
-    def session(_: UsbDeviceConfig) -> nullcontext[_Stick]:
-        return nullcontext(client)
-
-    monkeypatch.setattr(delivery, "session", session)
     local, remote = manager.inspect("engine")
     selection = {("Sync", "One")}
     assert marker(("Sync", "One"), selection, local, remote) == "+"
@@ -202,7 +198,8 @@ def test_build_publishes_engine_when_pioneer_fails_and_reports_both(
     output = tmp_path / "exports"
     config = tmp_path / "usb.toml"
     config.write_text(
-        f'[usb]\nlibrary = "{library.path}"\noutput_dir = "{output}"\nplaylist_root = "Sync"\n'
+        f'[usb]\nlibrary = "{library.path}"\noutput_dir = "{output}"\n'
+        f'state_dir = "{tmp_path / "state"}"\nplaylist_root = "Sync"\n'
     )
 
     def unsupported(*_: object) -> Generation:
@@ -322,56 +319,43 @@ def test_failed_build_keeps_the_previous_generation(tmp_path: Path) -> None:
     assert [p.name for p in (tmp_path / "out" / "generations").iterdir()] == [published.path.name]
 
 
-class _Stick(SFTPClient):
-    """OpenSSH sftp-server on a socket pair, recording publications and failing on demand."""
+class _Harness:
+    """The SSH executor plus the raw client's recording controls used by these tests."""
 
-    fail_on: str | None = None
-    published: list[str]
+    def __init__(self, client: RecordingStick, root: Path) -> None:
+        self.executor = SshExecutor(client, str(root))
+        self.client = client
 
-    def posix_rename(self, oldpath: str | bytes, newpath: str | bytes) -> None:
-        if newpath == self.fail_on:
-            raise OSError("connection lost")
-        super().posix_rename(oldpath, newpath)
-        self.published.append(str(newpath))
+    @property
+    def published(self) -> list[str]:
+        return [
+            name
+            for name in self.client.published
+            if not name.startswith(f"{STAGING}/")
+            and not name.rsplit("/", 1)[-1].startswith(".playlist-sync-")
+        ]
 
+    @property
+    def fail_on(self) -> str | None:
+        return self.client.fail_on
 
-class _Socket(socket.socket):
-    def get_name(self) -> str:
-        return "sftp test"
+    def clear_published(self) -> None:
+        self.client.published.clear()
+
+    @fail_on.setter
+    def fail_on(self, value: str | None) -> None:
+        self.client.fail_on = value
 
 
 @pytest.fixture
-def stick(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[_Stick, Path]]:
-    def local_command(_: SFTPClient, command: str, stdin: bytes) -> str:
-        return subprocess.run(
-            ["sh", "-c", command], input=stdin, capture_output=True, check=True
-        ).stdout.decode()
-
-    monkeypatch.setattr(delivery, "_remote_command", local_command)
-    server_binary = os.environ.get("SFTP_SERVER")
-    assert server_binary, "SFTP_SERVER must name OpenSSH's sftp-server (set by the dev shell)"
-    root = tmp_path / "stick"
-    root.mkdir()
-    peer, server = socket.socketpair()
-    with (
-        _Socket(fileno=peer.detach()) as client,
-        server,
-        subprocess.Popen(
-            [server_binary, "-d", str(root)], stdin=server.fileno(), stdout=server.fileno()
-        ) as proc,
-    ):
-        server.close()
-        # paramiko only needs send/recv/close from its transport, which a socket provides.
-        with _Stick(cast(Channel, client)) as sftp:
-            sftp.published = []
-            yield sftp, root
-        client.close()
-        assert proc.wait(timeout=5) == 0
+def stick(raw_stick: tuple[RecordingStick, Path]) -> tuple[_Harness, Path]:
+    client, root = raw_stick
+    return _Harness(client, root), root
 
 
-def _state(sftp: SFTPClient, root: Path, tmp_path: Path) -> StickState:
+def _state(stick: _Harness, root: Path, tmp_path: Path) -> StickState:
     root.mkdir(exist_ok=True)
-    return StickState(tmp_path / "state", enter_stick(sftp, str(root), mark=True))
+    return StickState(tmp_path / "state", enter_stick(stick.client, str(root), mark=True))
 
 
 def _media(published: list[str]) -> list[str]:
@@ -379,7 +363,7 @@ def _media(published: list[str]) -> list[str]:
 
 
 def test_push_is_incremental_resumable_and_database_last(
-    tmp_path: Path, stick: tuple[_Stick, Path]
+    tmp_path: Path, stick: tuple[_Harness, Path]
 ) -> None:
     sftp, root = stick
     library = Library(tmp_path)
@@ -388,34 +372,34 @@ def test_push_is_incremental_resumable_and_database_last(
     state = _state(sftp, root, tmp_path)
 
     built = _build(library, tmp_path / "out")
-    preview = push(sftp, built, state, apply=False)
+    preview = push(sftp.executor, built, state, apply=False)
     assert DATABASE in preview.files and not (root / DATABASE).exists()
-    push(sftp, built, state, apply=True)
+    push(sftp.executor, built, state, apply=True)
     installed = (root / DATABASE).read_bytes()
     assert installed == (built.tree / DATABASE).read_bytes()
-    sftp.published.clear()
-    assert push(sftp, built, state, apply=True).files == ()
+    sftp.clear_published()
+    assert push(sftp.executor, built, state, apply=True).files == ()
     assert sftp.published == []
 
     library.add(playlist, library.track("new.mp3", b"new"))
     updated = _build(library, tmp_path / "out")
     sftp.fail_on = DATABASE
     with pytest.raises(OSError, match="connection lost"):
-        push(sftp, updated, state, apply=True)
+        push(sftp.executor, updated, state, apply=True)
     assert (root / DATABASE).read_bytes() == installed
     (media,) = _media(sftp.published)
     assert (root / media).read_bytes() == b"new"
 
     sftp.fail_on = None
-    sftp.published.clear()
-    push(sftp, updated, state, apply=True)
+    sftp.clear_published()
+    push(sftp.executor, updated, state, apply=True)
     assert _media(sftp.published) == []
     assert sftp.published[-1] == DATABASE
     assert (root / DATABASE).read_bytes() == (updated.tree / DATABASE).read_bytes()
 
 
 def test_existing_stick_audio_is_kept_and_changed_audio_is_replaced_in_place(
-    tmp_path: Path, stick: tuple[_Stick, Path]
+    tmp_path: Path, stick: tuple[_Harness, Path]
 ) -> None:
     sftp, root = stick
     library = Library(tmp_path)
@@ -436,11 +420,11 @@ def test_existing_stick_audio_is_kept_and_changed_audio_is_replaced_in_place(
     stale = hashlib.sha256(database.read_bytes()).hexdigest()
 
     adopted = usb.adopt(built, database, tmp_path / "adopted")
-    sftp.published.clear()
-    preview = push(sftp, adopted, state, apply=False, reviewed=stale)
+    sftp.clear_published()
+    preview = push(sftp.executor, adopted, state, apply=False, reviewed=stale)
     assert (preview.audio_reused, preview.audio_missing, preview.audio_changed) == (1, 0, 1)
     assert (music / "two.mp3").read_bytes() == b"old"
-    push(sftp, adopted, state, apply=True, reviewed=stale)
+    push(sftp.executor, adopted, state, apply=True, reviewed=stale)
 
     assert _media(sftp.published) == ["Engine Library/Music/Old/two.mp3"]
     assert (music / "one.mp3").read_bytes() == b"one"
@@ -454,10 +438,10 @@ def test_existing_stick_audio_is_kept_and_changed_audio_is_replaced_in_place(
 
 
 def test_pioneer_refresh_preserves_edits_and_resumes_a_partial_database_switch(
-    tmp_path: Path, stick: tuple[_Stick, Path]
+    tmp_path: Path, stick: tuple[_Harness, Path]
 ) -> None:
     sftp, root = stick
-    stick_id = enter_stick(sftp, str(root), mark=True)
+    stick_id = enter_stick(sftp.client, str(root), mark=True)
     state = StickState(tmp_path / "state", stick_id, "pioneer")
     analysis = "PIONEER/USBANLZ/P001/track/ANLZ0000.DAT"
     audio = "Contents/audio.mp3"
@@ -474,34 +458,34 @@ def test_pioneer_refresh_preserves_edits_and_resumes_a_partial_database_switch(
         return generation.publish(path, files, DATABASES)
 
     initial = build(b"old")
-    push(sftp, initial, state, apply=True)
+    push(sftp.executor, initial, state, apply=True)
     assert sftp.published[-3:] == list(DATABASES)
     updated = build(b"new")
     (root / analysis).write_bytes(b"player edit")
     with pytest.raises(DeliveryError, match="Pioneer analysis has changed"):
-        push(sftp, updated, state, apply=True)
+        push(sftp.executor, updated, state, apply=True)
     assert (root / analysis).read_bytes() == b"player edit"
     (root / analysis).write_bytes(initial.local(analysis).read_bytes())
 
-    sftp.published.clear()
+    sftp.clear_published()
     sftp.fail_on = DATABASES[1]
     with pytest.raises(OSError, match="connection lost"):
-        push(sftp, updated, state, apply=True)
+        push(sftp.executor, updated, state, apply=True)
     assert sftp.published[-2:] == [analysis, DATABASES[0]]
     assert (root / DATABASES[0]).read_bytes() == updated.local(DATABASES[0]).read_bytes()
     assert (root / DATABASES[1]).read_bytes() == initial.local(DATABASES[1]).read_bytes()
 
     sftp.fail_on = None
-    push(sftp, updated, state, apply=True)
+    push(sftp.executor, updated, state, apply=True)
     assert all((root / name).read_bytes() == updated.local(name).read_bytes() for name in DATABASES)
-    assert push(sftp, updated, state, apply=True).files == ()
+    assert push(sftp.executor, updated, state, apply=True).files == ()
 
 
 def test_pioneer_audio_already_on_the_stick_is_copied_there_not_sent(
-    tmp_path: Path, stick: tuple[_Stick, Path]
+    tmp_path: Path, stick: tuple[_Harness, Path]
 ) -> None:
     sftp, root = stick
-    stick_id = enter_stick(sftp, str(root), mark=True)
+    stick_id = enter_stick(sftp.client, str(root), mark=True)
     engine_audio = "Engine Library/Music/A/one.mp3"
     (root / engine_audio).parent.mkdir(parents=True)
     (root / engine_audio).write_bytes(b"one")
@@ -527,18 +511,18 @@ def test_pioneer_audio_already_on_the_stick_is_copied_there_not_sent(
         files[name] = Entry(hashlib.sha256(data).hexdigest(), len(data), media)
     built = generation.publish(path, files, DATABASES)
 
-    preview = push(sftp, built, state, apply=False)
+    preview = push(sftp.executor, built, state, apply=False)
     assert (preview.audio_missing, preview.audio_copied) == (2, 1)
     assert preview.bytes == 3 + sum(len(name) for name in DATABASES)
     assert not (root / "Contents").exists()
-    push(sftp, built, state, apply=True)
+    push(sftp.executor, built, state, apply=True)
 
     assert (root / "Contents/A/one.mp3").read_bytes() == b"one"
     assert (root / "Contents/B/two.mp3").read_bytes() == b"two"
     assert "Contents/A/one.mp3" not in sftp.published
     assert "Contents/B/two.mp3" in sftp.published
     assert not list(root.rglob("*.part"))
-    assert push(sftp, built, state, apply=False).files == ()
+    assert push(sftp.executor, built, state, apply=False).files == ()
 
 
 def test_pioneer_audio_is_delivered_as_media(
@@ -566,10 +550,10 @@ def test_pioneer_audio_is_delivered_as_media(
 
 
 def test_a_stale_stick_copy_source_falls_back_to_sending(
-    tmp_path: Path, stick: tuple[_Stick, Path]
+    tmp_path: Path, stick: tuple[_Harness, Path]
 ) -> None:
     sftp, root = stick
-    stick_id = enter_stick(sftp, str(root), mark=True)
+    stick_id = enter_stick(sftp.client, str(root), mark=True)
     (root / "Engine Library/Music").mkdir(parents=True)
     (root / "Engine Library/Music/one.mp3").write_bytes(b"edited")
     StickState(tmp_path / "state", stick_id).record(
@@ -586,56 +570,90 @@ def test_a_stale_stick_copy_source_falls_back_to_sending(
         files[name] = Entry(hashlib.sha256(data).hexdigest(), len(data), media)
     built = generation.publish(path, files, DATABASES)
 
-    push(sftp, built, state, apply=True)
+    push(sftp.executor, built, state, apply=True)
     assert (root / "Contents/one.mp3").read_bytes() == b"one"
     assert "Contents/one.mp3" in sftp.published
     assert not list(root.rglob("*.part"))
 
 
 def test_each_stick_gets_its_own_identity_and_delivery(
-    tmp_path: Path, stick: tuple[_Stick, Path]
+    tmp_path: Path, stick: tuple[_Harness, Path]
 ) -> None:
     sftp, root = stick
     library = Library(tmp_path)
     library.add(library.playlist("Sync"), library.track("one.mp3", b"one"))
     built = _build(library, tmp_path / "out")
     first = _state(sftp, root / "a", tmp_path)
-    push(sftp, built, first, apply=True)
+    push(sftp.executor, built, first, apply=True)
     (root / "b").mkdir()
-    assert enter_stick(sftp, str(root / "b"), mark=False) is None
+    assert enter_stick(sftp.client, str(root / "b"), mark=False) is None
     assert not (root / "b" / MARKER).exists()
 
     second = _state(sftp, root / "b", tmp_path)
     assert second.path != first.path
-    sftp.published.clear()
-    push(sftp, built, second, apply=True)
+    sftp.clear_published()
+    push(sftp.executor, built, second, apply=True)
     assert len(_media(sftp.published)) == 1
-    assert enter_stick(sftp, str(root / "a"), mark=False) == uuid.UUID(first.path.name)
+    assert enter_stick(sftp.client, str(root / "a"), mark=False) == uuid.UUID(first.path.name)
 
 
 def test_edited_stick_database_is_kept_until_reviewed(
-    tmp_path: Path, stick: tuple[_Stick, Path]
+    tmp_path: Path, stick: tuple[_Harness, Path]
 ) -> None:
     sftp, root = stick
     library = Library(tmp_path)
     library.add(library.playlist("Sync"), library.track("one.mp3", b"one"))
     state = _state(sftp, root, tmp_path)
-    push(sftp, _build(library, tmp_path / "out"), state, apply=True)
-    assert pull(sftp, state, DATABASE).changed is False
+    push(sftp.executor, _build(library, tmp_path / "out"), state, apply=True)
+    assert pull(sftp.executor, state, DATABASE).changed is False
 
     with closing(sqlite3.connect(root / DATABASE)) as db, db:
         db.execute("UPDATE PerformanceData SET quickCues = NULL")
     edited = (root / DATABASE).read_bytes()
-    pulled = pull(sftp, state, DATABASE)
+    pulled = pull(sftp.executor, state, DATABASE)
     assert pulled.changed and pulled.snapshot.read_bytes() == edited
 
     rebuilt = _build(library, tmp_path / "out")
     with pytest.raises(DeliveryError, match="not the one last installed"):
-        push(sftp, rebuilt, state, apply=True)
+        push(sftp.executor, rebuilt, state, apply=True)
     assert (root / DATABASE).read_bytes() == edited
 
-    push(sftp, rebuilt, state, apply=True, reviewed=hashlib.sha256(edited).hexdigest())
+    push(sftp.executor, rebuilt, state, apply=True, reviewed=hashlib.sha256(edited).hexdigest())
     assert (root / DATABASE).read_bytes() == (rebuilt.tree / DATABASE).read_bytes()
+
+
+def test_a_stick_delivered_locally_is_recognised_over_ssh(
+    tmp_path: Path, stick: tuple[_Harness, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sftp, root = stick
+    library = Library(tmp_path)
+    library.add(library.playlist("Sync"), library.track("one.mp3", b"one"))
+    output = tmp_path / "out"
+    _build(library, output / "engine")
+    config = tmp_path / "usb.toml"
+    config.write_text(
+        f'[usb]\nlibrary = "{library.path}"\noutput_dir = "{output}"\n'
+        f'state_dir = "{tmp_path / "state"}"\nplaylist_root = "Sync"\nformats = ["engine"]\n'
+        '[usb.device]\nhost = "unused"\nuser = "unused"\n'
+        'key_file = "unused"\nknown_hosts = "unused"\n'
+    )
+
+    def session(_: object, __: object) -> nullcontext[RecordingStick]:
+        return nullcontext(sftp.client)
+
+    monkeypatch.setattr(cli.sftp, "session", session)
+    runner = CliRunner()
+    delivered = runner.invoke(
+        cli.app,
+        ["usb", "push", "--config", str(config), "--root", str(root), "--local", "--apply"],
+    )
+    assert delivered.exit_code == 0, delivered.output
+    assert "applied=true" in delivered.output
+
+    # The same stick over the other transport: its records are the stick's, not the link's.
+    repeated = runner.invoke(cli.app, ["usb", "push", "--config", str(config), "--root", str(root)])
+    assert repeated.exit_code == 0, repeated.output
+    assert "files=0 bytes=0" in repeated.output
 
 
 @pytest.mark.parametrize(
@@ -648,7 +666,7 @@ def test_edited_stick_database_is_kept_until_reviewed(
     ],
 )
 def test_pull_checks_sqlite_sidecars(
-    tmp_path: Path, stick: tuple[_Stick, Path], suffix: str, content: bytes, allowed: bool
+    tmp_path: Path, stick: tuple[_Harness, Path], suffix: str, content: bytes, allowed: bool
 ) -> None:
     sftp, root = stick
     state = _state(sftp, root, tmp_path)
@@ -659,10 +677,10 @@ def test_pull_checks_sqlite_sidecars(
     sidecar.write_bytes(content)
 
     if allowed:
-        assert pull(sftp, state, DATABASE).snapshot.read_bytes() == b"database"
+        assert pull(sftp.executor, state, DATABASE).snapshot.read_bytes() == b"database"
     else:
         with pytest.raises(DeliveryError, match="library was not closed cleanly"):
-            pull(sftp, state, DATABASE)
+            pull(sftp.executor, state, DATABASE)
     assert sidecar.read_bytes() == content
 
 
@@ -694,7 +712,7 @@ def _edit_on_player(database: Path, track_id: int) -> None:
 
 
 def test_review_and_approve_an_unmarked_stick(
-    tmp_path: Path, stick: tuple[_Stick, Path], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, stick: tuple[_Harness, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sftp, root = stick
     library = Library(tmp_path)
@@ -718,13 +736,13 @@ def test_review_and_approve_an_unmarked_stick(
     config = tmp_path / "usb.toml"
     config.write_text(
         f'[usb]\nlibrary = "{library.path}"\noutput_dir = "{output}"\n'
+        f'state_dir = "{tmp_path / "state"}"\n'
         '[usb.device]\nhost = "unused"\nuser = "unused"\n'
         'key_file = "unused"\nknown_hosts = "unused"\n'
-        f'state_dir = "{tmp_path / "state"}"\n'
     )
 
-    def session(_: object) -> nullcontext[_Stick]:
-        return nullcontext(sftp)
+    def session(_: object, __: object) -> nullcontext[RecordingStick]:
+        return nullcontext(sftp.client)
 
     monkeypatch.setattr(cli.sftp, "session", session)
 
@@ -773,11 +791,18 @@ def test_review_and_approve_an_unmarked_stick(
     assert not (root / MARKER).exists()
     assert database.read_bytes() == original
 
-    def forbidden_scan(_: SFTPClient, __: str, ___: bytes) -> str:
-        pytest.fail("push did not reuse the audio hashes")
+    def forbidden_scan(_: SFTPClient, command: str, stdin: bytes) -> str:
+        if any(
+            b"Music/" in line and b"/.music-manager-staging/" not in line
+            for line in stdin.splitlines()
+        ):
+            pytest.fail("push did not reuse the audio hashes")
+        return subprocess.run(
+            ["sh", "-c", command], input=stdin, capture_output=True, check=True
+        ).stdout.decode()
 
     with monkeypatch.context() as patch:
-        patch.setattr(delivery, "_remote_command", forbidden_scan)
+        patch.setattr(ssh_delivery, "_remote_command", forbidden_scan)
         result = run("push", "--format", "engine", "--reviewed", digest, "--apply")
         assert result.exit_code == 0, result.output
         result = run("push", "--format", "engine")
@@ -790,25 +815,25 @@ def test_review_and_approve_an_unmarked_stick(
     assert result.exit_code == 0 and "files=1 bytes=3" in result.output
     assert audio.read_bytes() == b"old"
     with monkeypatch.context() as patch:
-        patch.setattr(delivery, "_remote_command", forbidden_scan)
+        patch.setattr(ssh_delivery, "_remote_command", forbidden_scan)
         result = run("push", "--format", "engine", "--apply")
         assert result.exit_code == 0, result.output
     assert audio.read_bytes() == b"one"
 
 
 def test_review_writes_player_edits_into_engine_and_releases_the_stick(
-    tmp_path: Path, stick: tuple[_Stick, Path]
+    tmp_path: Path, stick: tuple[_Harness, Path]
 ) -> None:
     sftp, root = stick
     library = Library(tmp_path)
     edited, untouched = library.track("one.mp3", b"one"), library.track("two.mp3", b"two")
     library.add(library.playlist("Sync"), edited, untouched)
     state = _state(sftp, root, tmp_path)
-    push(sftp, _build(library, tmp_path / "out"), state, apply=True)
+    push(sftp.executor, _build(library, tmp_path / "out"), state, apply=True)
     _edit_on_player(root / DATABASE, edited)
     before = _grids(library.database)
 
-    pulled = pull(sftp, state, DATABASE)
+    pulled = pull(sftp.executor, state, DATABASE)
     pending = usb.review(library.path, pulled.snapshot)
     assert [(c.ref.track_id, c.field, c.slot) for c in pending.changes] == [
         (edited, "grid", None),
@@ -830,5 +855,5 @@ def test_review_writes_player_edits_into_engine_and_releases_the_stick(
     )
 
     rebuilt = _build(library, tmp_path / "out")
-    push(sftp, rebuilt, state, apply=True)
+    push(sftp.executor, rebuilt, state, apply=True)
     assert (root / DATABASE).read_bytes() == (rebuilt.tree / DATABASE).read_bytes()

@@ -1,109 +1,80 @@
-"""Deliver a USB generation over SFTP to a stick root given per run.
+"""SSH/SFTP stick executor.
 
-Each stick is identified by the UUID in its marker file, written on its first delivery.
-Delivery sends only content the stick lacks, installs the database last, and never
-replaces a stick database other than the one it installed or one that was reviewed.
+The executor carries out a delivery plan on the device the stick is plugged into: it
+hashes files in one remote command, copies audio on the stick, receives files into
+staging over SFTP, and installs them by atomic rename. Planning lives in
+:mod:`music_manager.usb.delivery`; the stick-level contract is in
+:mod:`music_manager.usb.executor`.
 """
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
-import json
-import os
 import re
 import stat
 import uuid
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import cast
 
 from paramiko import SFTPClient, SSHClient
 
 from ..config import UsbDeviceConfig
-from .generation import Generation
+from .executor import MARKER, DeliveryError, stick_lock
+from .plan import STAGING, staged
 
-MARKER = ".playlist-sync-stick"
 _CHUNK = 1024 * 1024
 
 
-class DeliveryError(RuntimeError):
-    """Raised when delivery must stop without replacing the stick's library."""
+class SshExecutor:
+    """Stick operations over an SFTP session rooted at the device."""
 
+    def __init__(self, sftp: SFTPClient, root: str) -> None:
+        self.sftp = sftp
+        self.root = root
+        self._replace_checked = False
 
-@dataclass(frozen=True)
-class PushResult:
-    files: tuple[str, ...]
-    bytes: int
-    applied: bool
-    audio_reused: int
-    audio_missing: int
-    audio_changed: int
-    audio_copied: int
+    def list_sticks(self) -> tuple[str, ...]:
+        return (self.root,)
 
+    def enter_stick(self, mark: bool) -> uuid.UUID | None:
+        return enter_stick(self.sftp, self.root, mark=mark)
 
-@dataclass(frozen=True)
-class PullResult:
-    snapshot: Path
-    sha256: str
-    changed: bool
+    def read(self, name: str) -> bytes:
+        return _read(self.sftp, name)
 
+    def hash(self, names: tuple[str, ...]) -> dict[str, str]:
+        return remote_hashes(self.sftp, names)
 
-class StickState:
-    """What was installed on one stick, plus every database delivered to or pulled from it."""
+    def copy_on_stick(self, copies: Mapping[str, tuple[str, str]]) -> list[str]:
+        return _copy_on_stick(self.sftp, copies)
 
-    def __init__(self, state_dir: Path, stick: uuid.UUID | None, format: str = "engine") -> None:
-        self.stick = state_dir / (str(stick) if stick is not None else "unmarked")
-        self.path = self.stick
-        if format != "engine":
-            self.path /= format
-        self.path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    def receive(self, source: Path, name: str, sha256: str) -> None:
+        target = staged(name)
+        _make_dirs(self.sftp, PurePosixPath(target), set())
+        _upload(self.sftp, source, target, sha256)
 
-    def hashes(self, record: str) -> dict[str, str]:
-        path = self.path / record
-        if not path.is_file():
-            return {}
-        return cast(dict[str, str], json.loads(path.read_text())["files"])
+    def install(self, name: str, sha256: str, *, database: bool = False) -> None:
+        _make_dirs(self.sftp, PurePosixPath(name), set())
+        if database and not self._replace_checked:
+            _check_replace(self.sftp, name, set())
+            self._replace_checked = True
+        source = staged(name)
+        digest = remote_hashes(self.sftp, (source,)).get(source)
+        if digest is None:
+            raise DeliveryError(f"Staged file is missing: {name}")
+        if digest != sha256:
+            raise DeliveryError(f"Staged file does not match the plan: {name}")
+        self.sftp.posix_rename(source, name)
 
-    def record(self, record: str, files: Mapping[str, str | tuple[str | None, str]]) -> None:
-        _write(self.path / record, json.dumps({"files": dict(files)}).encode())
-
-    def audio_index(self) -> dict[str, str]:
-        """Stick paths by SHA-256 of the audio verified on this stick, across every format."""
-        index: dict[str, str] = {}
-        for record in (*self.stick.glob("audio.json"), *self.stick.glob("*/audio.json")):
-            files = cast(dict[str, str], json.loads(record.read_text())["files"])
-            index.update({digest: name for name, digest in files.items()})
-        return index
-
-    def accept(self, sha256: str) -> None:
-        """Allow the next push to replace this stick database, whose edits were reviewed."""
-        _write(self.path / "reviewed", sha256.encode())
-
-    def accepted(self) -> str | None:
-        record = self.path / "reviewed"
-        return record.read_text() if record.is_file() else None
-
-    def database(self, sha256: str) -> Path:
-        return self.path / "databases" / f"{sha256}.db"
-
-    def keep(self, data: bytes) -> tuple[str, Path]:
-        digest = hashlib.sha256(data).hexdigest()
-        path = self.database(digest)
-        path.parent.mkdir(mode=0o700, exist_ok=True)
-        if not path.is_file():
-            _write(path, data)
-        return digest, path
+    def remove_staging(self) -> None:
+        _remove_tree(self.sftp, STAGING)
 
 
 @contextmanager
-def session(device: UsbDeviceConfig) -> Generator[SFTPClient]:
+def session(device: UsbDeviceConfig, state_dir: Path) -> Generator[SFTPClient]:
     """SFTP to the device, pinned to its known host key; one session per state directory."""
-    device.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (device.state_dir / "lock").open("a") as lock, SSHClient() as ssh:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with stick_lock(state_dir), SSHClient() as ssh:
         ssh.load_host_keys(str(device.known_hosts))
         ssh.connect(
             device.host,
@@ -134,166 +105,6 @@ def enter_stick(sftp: SFTPClient, root: str, *, mark: bool) -> uuid.UUID | None:
     with sftp.open(MARKER, "wx") as stream:
         stream.write(f"{stick}\n")
     return stick
-
-
-def pull(sftp: SFTPClient, state: StickState, activation: str) -> PullResult:
-    digest, snapshot = state.keep(_read(sftp, activation))
-    return PullResult(snapshot, digest, digest != state.hashes("installed.json").get(activation))
-
-
-def push(
-    sftp: SFTPClient,
-    generation: Generation,
-    state: StickState,
-    *,
-    apply: bool,
-    reviewed: str | None = None,
-    rescan: bool = False,
-    confirm: Callable[[PushResult], bool] | None = None,
-    progress: Callable[[str, int, int], None] | None = None,
-    register: Callable[[], StickState] | None = None,
-    hash_files: Callable[[SFTPClient, tuple[str, ...]], Mapping[str, str]] | None = None,
-) -> PushResult:
-    """``reviewed`` is the SHA-256 of a stick database that may be replaced although it is
-    not the one this tool installed."""
-    previous = state.hashes("installed.json")
-    pending_file = state.path / "pending.json"
-    pending = (
-        cast(dict[str, list[str | None]], json.loads(pending_file.read_text())["files"])
-        if pending_file.is_file()
-        else {}
-    )
-    desired = {name: entry.sha256 for name, entry in generation.files.items()}
-    databases: list[str] = []
-    switching: dict[str, tuple[str | None, str]] = {}
-    for name in generation.activation:
-        digest = None
-        if _mode(sftp, name) is not None:
-            digest, copy = state.keep(_read(sftp, name))
-            known = (previous.get(name), *pending.get(name, ()))
-            if len(generation.activation) == 1:
-                known += (reviewed, state.accepted())
-            if digest not in known:
-                raise DeliveryError(
-                    f"The stick database {name} is not the one last installed; saved it to {copy}. "
-                    "Review its edits before replacing it."
-                    + (
-                        f" Engine database SHA-256: {digest}"
-                        if len(generation.activation) == 1
-                        else ""
-                    )
-                )
-        if digest != desired[name]:
-            databases.append(name)
-        switching[name] = (digest, desired[name])
-
-    media = tuple(name for name, entry in generation.files.items() if entry.source is not None)
-    audio_cache = "audio.json"
-    scan = state.path / "audio-scan.json"
-    key = hashlib.sha256(
-        json.dumps(
-            [sftp.getcwd(), switching, {name: desired[name] for name in media}], sort_keys=True
-        ).encode()
-    ).hexdigest()
-    saved = (
-        cast(dict[str, dict[str, str]], json.loads(scan.read_text())).get(key)
-        if media and not rescan and scan.is_file()
-        else None
-    )
-    digests = saved if saved is not None else {} if rescan else state.hashes(audio_cache)
-    to_hash = tuple(name for name in media if name not in digests) if saved is None else ()
-    if to_hash:
-        digests.update((hash_files or remote_hashes)(sftp, to_hash))
-    digests = {name: digests[name] for name in media if name in digests}
-    missing = sum(name not in digests for name in media)
-    changed = sum(name in digests and digests[name] != desired[name] for name in media)
-    reused = len(media) - missing - changed
-    index = state.audio_index() | {digest: name for name, digest in digests.items()}
-    # Audio another format already holds is copied on the stick instead of sent again.
-    copies = {
-        name: index[desired[name]]
-        for name in media
-        if digests.get(name) != desired[name] and index.get(desired[name], name) != name
-    }
-    assets = sorted(
-        name
-        for name, entry in generation.files.items()
-        if name not in generation.activation
-        and name not in copies
-        and (
-            digests.get(name) != desired[name]
-            if entry.source is not None
-            else previous.get(name) != desired[name] or name in pending
-        )
-    )
-    analysis = tuple(name for name in assets if name.startswith("PIONEER/USBANLZ/"))
-    found = (hash_files or remote_hashes)(sftp, analysis) if analysis else {}
-    for name in (*assets, *copies):
-        if name not in analysis:
-            switching[name] = (previous.get(name), desired[name])
-            continue
-        digest = found.get(name)
-        if digest not in (None, previous.get(name), desired[name], *pending.get(name, ())):
-            raise DeliveryError(f"Pioneer analysis has changed on the stick: {name}")
-        if digest == desired[name]:
-            assets.remove(name)
-        switching[name] = (digest, desired[name])
-
-    changes = (*assets, *copies, *databases)
-    size = sum(generation.files[name].size for name in (*assets, *databases))
-    counts = (reused, missing, changed, len(copies))
-    result = PushResult(changes, size, apply and bool(changes), *counts)
-    if not apply:
-        if media:
-            _write(scan, json.dumps({key: digests}).encode())
-        return result
-    if confirm is not None:
-        if not confirm(result):
-            return PushResult(changes, size, False, *counts)
-        for name in generation.activation:
-            actual = (
-                None if _mode(sftp, name) is None else hashlib.sha256(_read(sftp, name)).hexdigest()
-            )
-            if actual != switching[name][0]:
-                raise DeliveryError(f"{name} changed during confirmation; preview again")
-    if register is not None:
-        state = register()
-    if media:
-        scan.unlink(missing_ok=True)
-        state.record(
-            audio_cache,
-            {name: digest for name, digest in digests.items() if digest == desired[name]},
-        )
-    if changes:
-        made: set[str] = set()
-        _check_replace(sftp, generation.activation[0], made)
-        # SFTP renames are atomic individually, not as a group.
-        state.record("pending.json", switching)
-        if copies:
-            if progress is not None:
-                progress("Copying audio on the stick", 0, size)
-            assets += _copy_on_stick(sftp, {name: (copies[name], desired[name]) for name in copies})
-        sent = 0
-        for name in assets:
-            if progress is not None:
-                progress("Transferring assets", sent, size)
-            entry = generation.files[name]
-            _make_dirs(sftp, PurePosixPath(name), made)
-            _upload(sftp, generation.local(name), name, entry.sha256)
-            sent += entry.size
-
-        if media:
-            state.record(audio_cache, {name: desired[name] for name in media})
-        for name in databases:
-            if progress is not None:
-                progress("Publishing library", sent, size)
-            database = generation.local(name)
-            state.keep(database.read_bytes())
-            _upload(sftp, database, name, desired[name])
-            sent += generation.files[name].size
-    state.record("installed.json", desired)
-    (state.path / "pending.json").unlink(missing_ok=True)
-    return result
 
 
 def _upload(sftp: SFTPClient, source: Path, name: str, sha256: str) -> None:
@@ -435,7 +246,15 @@ def _make_dirs(sftp: SFTPClient, path: PurePosixPath, made: set[str]) -> None:
         made.add(name)
 
 
-def _write(path: Path, data: bytes) -> None:
-    temp = path.with_name(f".{path.name}.tmp")
-    temp.write_bytes(data)
-    os.replace(temp, path)
+def _remove_tree(sftp: SFTPClient, path: str) -> None:
+    try:
+        entries = sftp.listdir_attr(path)
+    except FileNotFoundError:
+        return
+    for entry in entries:
+        child = f"{path}/{entry.filename}"
+        if stat.S_ISDIR(entry.st_mode or 0):
+            _remove_tree(sftp, child)
+        else:
+            sftp.remove(child)
+    sftp.rmdir(path)

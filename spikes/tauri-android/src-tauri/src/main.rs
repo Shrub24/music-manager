@@ -32,7 +32,10 @@ fn main() {
             }
         }
         let report = android_spike_lib::cli_report(&path, url.as_deref(), abort, &state);
-        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        );
         return;
     }
     android_spike_lib::run()

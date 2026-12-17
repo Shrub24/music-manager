@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufReader, BufWriter, Read, Write};
@@ -20,7 +20,8 @@ fn allfiles_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             #[cfg(target_os = "android")]
             {
                 use tauri::Manager;
-                let handle = _api.register_android_plugin("com.musicmanager.spike", "AllFilesPlugin")?;
+                let handle =
+                    _api.register_android_plugin("com.musicmanager.spike", "AllFilesPlugin")?;
                 _app.manage(AllFiles(handle));
             }
             Ok(())
@@ -34,7 +35,10 @@ fn allfiles_status<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Value,
     {
         use tauri::Manager;
         let handle = app.state::<AllFiles<R>>();
-        return handle.0.run_mobile_plugin("status", ()).map_err(|e| e.to_string());
+        return handle
+            .0
+            .run_mobile_plugin("status", ())
+            .map_err(|e| e.to_string());
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -74,7 +78,10 @@ fn allfiles_start_transfer<R: tauri::Runtime>(
         let handle = app.state::<AllFiles<R>>();
         handle
             .0
-            .run_mobile_plugin::<Value>("startTransfer", json!({ "stateDir": state_dir, "title": title }))
+            .run_mobile_plugin::<Value>(
+                "startTransfer",
+                json!({ "stateDir": state_dir, "title": title }),
+            )
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
@@ -228,7 +235,8 @@ pub fn device_info_inner() -> DeviceInfo {
     let is_android = cfg!(target_os = "android");
     let android = is_android.then(|| AndroidInfo {
         model: read_android_prop("ro.product.model").unwrap_or_else(|| "unknown".into()),
-        manufacturer: read_android_prop("ro.product.manufacturer").unwrap_or_else(|| "unknown".into()),
+        manufacturer: read_android_prop("ro.product.manufacturer")
+            .unwrap_or_else(|| "unknown".into()),
         release: read_android_prop("ro.build.version.release").unwrap_or_else(|| "unknown".into()),
         sdk: read_android_prop("ro.build.version.sdk").unwrap_or_else(|| "unknown".into()),
     });
@@ -297,7 +305,11 @@ fn proc_mounts() -> Vec<MountEntry> {
             let source = parts.next()?.to_string();
             let mount_point = parts.next()?.replace("\\040", " ");
             let fs_type = parts.next()?.to_string();
-            Some(MountEntry { source, mount_point, fs_type })
+            Some(MountEntry {
+                source,
+                mount_point,
+                fs_type,
+            })
         })
         .collect()
 }
@@ -368,7 +380,12 @@ fn check_mounts(path: Option<String>) -> CheckResult {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    CheckResult::pass("mounts", "Storage mounts", format!("Volumes: {summary}"), data)
+    CheckResult::pass(
+        "mounts",
+        "Storage mounts",
+        format!("Volumes: {summary}"),
+        data,
+    )
 }
 
 fn write_pattern_block() -> Vec<u8> {
@@ -408,11 +425,19 @@ fn engine_db_check(root: &Path) -> Value {
         &db,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     ) {
-        Ok(conn) => match conn.query_row("SELECT count(*) FROM Track", [], |row| row.get::<_, i64>(0)) {
-            Ok(count) => json!({ "present": true, "path": db.display().to_string(), "track_count": count }),
-            Err(err) => json!({ "present": true, "path": db.display().to_string(), "error": err.to_string() }),
-        },
-        Err(err) => json!({ "present": true, "path": db.display().to_string(), "error": err.to_string() }),
+        Ok(conn) => {
+            match conn.query_row("SELECT count(*) FROM Track", [], |row| row.get::<_, i64>(0)) {
+                Ok(count) => {
+                    json!({ "present": true, "path": db.display().to_string(), "track_count": count })
+                }
+                Err(err) => {
+                    json!({ "present": true, "path": db.display().to_string(), "error": err.to_string() })
+                }
+            }
+        }
+        Err(err) => {
+            json!({ "present": true, "path": db.display().to_string(), "error": err.to_string() })
+        }
     }
 }
 
@@ -529,7 +554,10 @@ fn recheck(path: String) -> Vec<CheckResult> {
 }
 
 fn now_ms() -> u128 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
 }
 
 fn write_progress(state_dir: &Path, value: &Value) {
@@ -551,7 +579,13 @@ fn download_name(url: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or("download.bin");
     let cleaned: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
         "download.bin".into()
@@ -604,7 +638,9 @@ fn download_blocking(
         }
         let mut buf = vec![0u8; 64 * 1024];
         while first_phase_bytes < abort_after {
-            let n = resp.read(&mut buf).map_err(|e| format!("read failed: {e}"))?;
+            let n = resp
+                .read(&mut buf)
+                .map_err(|e| format!("read failed: {e}"))?;
             if n == 0 {
                 break;
             }
@@ -660,7 +696,9 @@ fn download_blocking(
     let mut buf = vec![0u8; 256 * 1024];
     let mut last_progress = Instant::now();
     loop {
-        let n = resp.read(&mut buf).map_err(|e| format!("read failed: {e}"))?;
+        let n = resp
+            .read(&mut buf)
+            .map_err(|e| format!("read failed: {e}"))?;
         if n == 0 {
             break;
         }
@@ -684,7 +722,8 @@ fn download_blocking(
             );
         }
     }
-    file.sync_all().map_err(|e| format!("final fsync failed: {e}"))?;
+    file.sync_all()
+        .map_err(|e| format!("final fsync failed: {e}"))?;
     drop(file);
     fs::rename(&partial_path, &file_path).map_err(|e| format!("rename failed: {e}"))?;
     let elapsed = started.elapsed();
@@ -710,7 +749,11 @@ fn download_blocking(
         .as_ref()
         .and_then(|s| s.get("samples"))
         .and_then(|s| s.as_array())
-        .map(|samples| samples.iter().any(|s| s.get("interactive") == Some(&json!(false))))
+        .map(|samples| {
+            samples
+                .iter()
+                .any(|s| s.get("interactive") == Some(&json!(false)))
+        })
         .unwrap_or(false);
     let service_running = service
         .as_ref()
@@ -719,7 +762,11 @@ fn download_blocking(
         .unwrap_or(false);
     let bytes = first_phase_bytes + resumed_bytes;
     let complete = total_size.map(|t| final_size == t).unwrap_or(true);
-    let status = if complete && resumed_bytes > 0 { "pass" } else { "fail" };
+    let status = if complete && resumed_bytes > 0 {
+        "pass"
+    } else {
+        "fail"
+    };
     let detail = format!(
         "{} bytes total ({} before forced abort + {} resumed) in {:.1}s; Range honoured ({}); screen-off observed: {}",
         bytes,
@@ -795,7 +842,10 @@ fn save_report(
     let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     let path = dir.join("report.json");
     fs::write(&path, &json).map_err(|e| e.to_string())?;
-    Ok(SavedReport { path: path.display().to_string(), json })
+    Ok(SavedReport {
+        path: path.display().to_string(),
+        json,
+    })
 }
 
 pub fn cli_report(path: &str, url: Option<&str>, abort_after: u64, state_dir: &str) -> Value {
@@ -805,10 +855,15 @@ pub fn cli_report(path: &str, url: Option<&str>, abort_after: u64, state_dir: &s
     ];
     if let Some(url) = url {
         checks.push(
-            download_blocking(url.to_string(), path.to_string(), state_dir.to_string(), abort_after)
-                .unwrap_or_else(|err| {
-                    CheckResult::new("download", "Resumable download", "error", err, Value::Null)
-                }),
+            download_blocking(
+                url.to_string(),
+                path.to_string(),
+                state_dir.to_string(),
+                abort_after,
+            )
+            .unwrap_or_else(|err| {
+                CheckResult::new("download", "Resumable download", "error", err, Value::Null)
+            }),
         );
     }
     json!({

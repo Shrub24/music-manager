@@ -175,6 +175,11 @@ let
         example = "/var/lib/playlist-sync/usb";
         description = "Writable directory holding each format's USB generations and manifests.";
       };
+      state_dir = lib.mkOption {
+        type = lib.types.str;
+        example = "/var/lib/playlist-sync/usb-state";
+        description = "Writable directory for per-stick delivery records, database copies and the delivery lock, shared by every transport.";
+      };
       playlist_root = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
@@ -222,11 +227,6 @@ let
                 type = lib.types.str;
                 example = "/var/lib/playlist-sync/.ssh/dj-usb-known-hosts";
                 description = "known_hosts file pinning the device's host key.";
-              };
-              state_dir = lib.mkOption {
-                type = lib.types.str;
-                example = "/var/lib/playlist-sync/usb-state";
-                description = "Writable directory for per-stick delivery records and database copies.";
               };
             };
           }

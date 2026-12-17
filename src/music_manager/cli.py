@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 from time import monotonic
 from typing import cast
@@ -17,6 +18,8 @@ from .config import (
     DEFAULT_CONFIG_PATH,
     AppConfig,
     ConfigError,
+    UsbConfig,
+    UsbDeviceConfig,
     apply_export_overrides,
     apply_import_overrides,
     load_config,
@@ -35,7 +38,10 @@ from .paths.uri import FileUriMapping
 from .reporting import utc_now, write_run_report
 from .services import run_export, run_import
 from .usb import build_report, generation, pioneer, review_report, sftp, terminal
-from .usb.manager import OPERATION_ERRORS, Manager
+from .usb.delivery import StickState, pull, push
+from .usb.executor import Executor, LocalExecutor, stick_lock
+from .usb.manager import OPERATION_ERRORS, Connect, Manager
+from .usb.sftp import SshExecutor
 
 app = typer.Typer(
     help="Sync playlists between Traktor NML and M3U through a rebuildable local store.",
@@ -247,11 +253,35 @@ def engine_start_cues(
     typer.echo(f"SUMMARY start_cues={len(changes)} applied={str(apply).lower()}")
 
 
-usb_app = typer.Typer(help="Build USB library exports and deliver them over SFTP.")
+usb_app = typer.Typer(help="Build USB library exports and deliver them to a stick.")
 app.add_typer(usb_app, name="usb")
 
 
 USB_FORMAT_OPTION = typer.Option(None, "--format", help="Select engine or pioneer (repeatable)")
+USB_LOCAL_OPTION = typer.Option(
+    False, "--local", help="Treat --root as a path mounted on this machine"
+)
+
+
+def _usb_target(settings: UsbConfig, config: Path, root: str, local: bool) -> Connect:
+    if local:
+        return lambda: _local_executor(settings.state_dir, root)
+    device = load_usb_device_config(config)
+    return lambda: _ssh_executor(device, settings.state_dir, root)
+
+
+@contextmanager
+def _local_executor(state_dir: Path, root: str) -> Generator[Executor, None, None]:
+    with stick_lock(state_dir):
+        yield LocalExecutor(root)
+
+
+@contextmanager
+def _ssh_executor(
+    device: UsbDeviceConfig, state_dir: Path, root: str
+) -> Generator[Executor, None, None]:
+    with sftp.session(device, state_dir) as client:
+        yield SshExecutor(client, root)
 
 
 @usb_app.command(name="build")
@@ -319,9 +349,10 @@ def usb_rekordbox_xml(
 
 @usb_app.command(name="push")
 def usb_push(
-    root: str = typer.Option(..., "--root", help="Stick root path on the SFTP server"),
+    root: str = typer.Option(..., "--root", help="Stick root path"),
     config: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
     formats: list[str] | None = USB_FORMAT_OPTION,
+    local: bool = USB_LOCAL_OPTION,
     apply: bool = typer.Option(False, "--apply", help="Write to the stick; default previews"),
     files: bool = typer.Option(False, "--files", help="List every file to send"),
     rescan: bool = typer.Option(False, "--rescan", help="Ignore cached Engine audio hashes"),
@@ -335,30 +366,30 @@ def usb_push(
         settings = load_usb_config(config, formats)
         if "engine" not in settings.formats and (reviewed is not None or rescan):
             raise ConfigError("--reviewed and --rescan apply only to Engine")
-        device = load_usb_device_config(config)
+        connect = _usb_target(settings, config, root, local)
         with generation.lock(settings.output_dir):
             exports = {
                 name: generation.current(settings.output_dir / name) for name in settings.formats
             }
-            with sftp.session(device) as client:
-                stick = sftp.enter_stick(client, root, mark=False)
+            with connect() as executor:
+                stick = executor.enter_stick(mark=False)
 
-                def register(format_name: str) -> sftp.StickState:
+                def register(format_name: str) -> StickState:
                     nonlocal stick
-                    stick = sftp.enter_stick(client, root, mark=True)
-                    return sftp.StickState(device.state_dir, stick, format_name)
+                    stick = executor.enter_stick(mark=True)
+                    return StickState(settings.state_dir, stick, format_name)
 
                 for name, export in exports.items():
-                    state = sftp.StickState(device.state_dir, stick, name)
+                    state = StickState(settings.state_dir, stick, name)
                     if name == "engine":
                         try:
-                            pulled = sftp.pull(client, state, usb.DATABASE)
+                            pulled = pull(executor, state, usb.DATABASE)
                         except FileNotFoundError:
                             pass
                         else:
                             export = usb.adopt(export, pulled.snapshot, state.path / "adopted")
-                    result = sftp.push(
-                        client,
+                    result = push(
+                        executor,
                         export,
                         state,
                         apply=apply,
@@ -388,16 +419,19 @@ def usb_push(
 
 @usb_app.command(name="manage")
 def usb_manage(
-    root: str = typer.Option(..., "--root", help="Stick root path on the SFTP server"),
+    root: str = typer.Option(..., "--root", help="Stick root path"),
     config: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
     formats: list[str] | None = USB_FORMAT_OPTION,
+    local: bool = USB_LOCAL_OPTION,
 ) -> None:
     """Review player edits and deliver selected prepared playlists interactively."""
-    _usb_step(
-        lambda: terminal.run(
-            Manager(load_usb_config(config, formats), load_usb_device_config(config), root)
-        )
-    )
+
+    def run() -> None:
+        settings = load_usb_config(config, formats)
+        connect = _usb_target(settings, config, root, local)
+        terminal.run(Manager(settings, settings.state_dir, root, connect))
+
+    _usb_step(run)
 
 
 @usb_app.command(name="review")
@@ -415,10 +449,11 @@ def usb_review(
     def run() -> usb.Review:
         engine = load_usb_config(config, ["engine"])
         device = load_usb_device_config(config)
-        with sftp.session(device) as client:
-            stick = sftp.enter_stick(client, root, mark=False)
-            state = sftp.StickState(device.state_dir, stick)
-            pulled = sftp.pull(client, state, usb.DATABASE)
+        with sftp.session(device, engine.state_dir) as client:
+            executor = SshExecutor(client, root)
+            stick = executor.enter_stick(mark=False)
+            state = StickState(engine.state_dir, stick)
+            pulled = pull(executor, state, usb.DATABASE)
             if approve is None:
                 return usb.review(engine.library, pulled.snapshot)
             result = usb.apply_review(engine.library, pulled.snapshot, approve)

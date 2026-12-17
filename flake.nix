@@ -158,6 +158,7 @@
                           sc6000 = {
                             library = "/mnt/engine/Engine Library";
                             output_dir = "/var/lib/playlist-sync/usb/sc6000";
+                            state_dir = "/var/lib/playlist-sync/usb-state";
                             playlist_root = "Playlist Sync";
                             device = {
                               host = "192.168.0.203";
@@ -165,12 +166,12 @@
                               user = "me";
                               key_file = "/var/lib/playlist-sync/.ssh/dj-usb";
                               known_hosts = "/var/lib/playlist-sync/.ssh/known_hosts";
-                              state_dir = "/var/lib/playlist-sync/usb-state";
                             };
                           };
                           buildOnly = {
                             library = "/mnt/engine/Engine Library";
                             output_dir = "/var/lib/playlist-sync/usb/build-only";
+                            state_dir = "/var/lib/playlist-sync/usb-state";
                           };
                         };
                         refresh.dj = {

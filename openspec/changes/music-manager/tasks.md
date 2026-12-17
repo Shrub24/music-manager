@@ -11,8 +11,8 @@
 
 ## 3. Delivery plans and runs
 
-- [ ] 3.1 Define the versioned delivery plan and per-operation result; make the planner emit it from the existing push logic.
-- [ ] 3.2 Add the executor contract tests and the local executor; move CLI and TUI delivery onto plan + executor.
+- [x] 3.1 Define the versioned delivery plan and per-operation result; make the planner emit it from the existing push logic.
+- [x] 3.2 Add the executor contract tests and the local executor; move CLI and TUI delivery onto plan + executor.
 - [ ] 3.3 Add run directories, event log and run reports; make refresh, build, review and delivery write them.
 
 ## 4. Control plane

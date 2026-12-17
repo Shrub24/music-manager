@@ -324,6 +324,7 @@ These commands read `[usb]` and `[usb.device]`, not the playlist store.
 [usb]
 library = "/srv/music/Engine Library"
 output_dir = "/var/lib/playlist-sync/usb" # contains engine/ and pioneer/
+state_dir = "/var/lib/playlist-sync/usb-state" # per-stick records, database copies, lock
 playlist_root = "Playlist Sync"           # optional; defaults to every playlist
 formats = ["engine", "pioneer"]          # default; omit either to disable it
 
@@ -333,7 +334,6 @@ port = 2222
 user = "me"
 key_file = "~/.ssh/dj-usb"
 known_hosts = "~/.ssh/dj-usb-known-hosts"     # pins the device's host key
-state_dir = "~/.local/state/playlist-sync/usb"
 ```
 
 - `usb build` builds every configured format from the closed Engine library. Repeat
@@ -345,7 +345,21 @@ state_dir = "~/.local/state/playlist-sync/usb"
   format's new or kept generation, duration and error.
 - `usb push --root <path>` delivers the selected formats to the **same stick**. It previews
   by default; `--apply` copies changed files, then installs each format's databases.
-  It requires SFTP `posix-rename` with overwrite and SSH command access with `sha256sum`, `cp` and `mv` on the SFTP server. Engine push reuses existing paths by origin track ID. Push hashes uncached audio and Pioneer analysis on the device in one command without downloading it, and replaces changed audio in place by temporary-file rename. Audio another format already holds on the stick is copied there and hash-checked instead of being sent. Preview saves the scan on the host for a matching apply; later pushes reuse the stick's verified audio hashes. Use `usb push --format engine --rescan` after changing audio outside the sync or to check for missing files. The preview counts files by top-level folder; add `--files` to list them. A database the tool did not install is
+  The host plans every operation first; an executor next to the stick carries the plan out.
+  `--local` treats `--root` as a stick mounted on this machine and uses the local executor;
+  both transports keep their per-stick records under `[usb].state_dir`. Otherwise delivery
+  runs over SFTP and
+  requires `posix-rename` with overwrite plus SSH command access with `sha256sum`, `cp` and
+  `mv` on the SFTP server. Engine push reuses existing paths by origin track ID. Push hashes
+  uncached audio and Pioneer analysis on the device in one command without downloading it,
+  and replaces changed audio in place. Audio another format already holds on the stick is
+  copied there and hash-checked instead of being sent. Received files wait in
+  `.music-manager-staging/` and are installed only after their hash is verified, databases
+  last; an interrupted delivery keeps the previous library and a retry reuses staged or
+  installed files. Preview saves the scan on the host for a matching apply; later pushes
+  reuse the stick's verified audio hashes. Use `usb push --format engine --rescan` after
+  changing audio outside the sync or to check for missing files. The preview counts files by
+  top-level folder; add `--files` to list them. A database the tool did not install is
   backed up and blocks replacement; `--reviewed <sha256>` permits replacing that exact
   Engine database only. Back up and move any existing Pioneer library off the stick before
   adopting it.
@@ -357,7 +371,8 @@ state_dir = "~/.local/state/playlist-sync/usb"
   (or file start if unavailable), or repeat `--track-id <id>` to limit the run. Existing A slots
   are kept. Engine USB uses A as its deck cue; Pioneer USB and reference XML mirror A into a
   memory cue without exporting Engine's deck cue.
-- `usb manage --root <path>` opens the Linux Sync Manager. Build once with this version
+- `usb manage --root <path>` opens the Linux Sync Manager; `--local` uses a stick mounted on
+  this machine. Build once with this version
   before opening it. The playlist tree starts from the stick's library. Space toggles a
   playlist, Tab switches formats, ← reviews Engine player edits, and → previews the selected
   export. Both directions ask for confirmation. Deselection removes the playlist from the
@@ -372,8 +387,8 @@ state_dir = "~/.local/state/playlist-sync/usb"
 Delivery records follow the UUID in `.playlist-sync-stick`, created by `usb push --apply`.
 Preview, review and approval also work on unmarked sticks without writing a marker. If an
 unmarked stick already has an Engine database, pass `--reviewed <sha256>` on the first push
-using the hash printed on approval. A marker alone does not authorize replacement. After a push, stop the SFTP server and
-eject the stick on the device before unplugging it.
+using the hash printed on approval. A marker alone does not authorize replacement. After a
+push over SFTP, stop the SFTP server and eject the stick on the device before unplugging it.
 
 ### Native rekordbox reference export
 

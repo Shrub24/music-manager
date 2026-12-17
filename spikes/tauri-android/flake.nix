@@ -9,7 +9,12 @@
     };
   };
 
-  outputs = { self, nixpkgs, fenix }:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      fenix,
+    }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs {
@@ -20,9 +25,18 @@
         };
       };
       android = pkgs.androidenv.composeAndroidPackages {
-        platformVersions = [ "36" "37" ];
-        buildToolsVersions = [ "36.0.0" "37.0.0" ];
-        abiVersions = [ "arm64-v8a" "x86_64" ];
+        platformVersions = [
+          "36"
+          "37"
+        ];
+        buildToolsVersions = [
+          "36.0.0"
+          "37.0.0"
+        ];
+        abiVersions = [
+          "arm64-v8a"
+          "x86_64"
+        ];
         includeNDK = true;
         includeEmulator = false;
         includeSystemImages = false;
@@ -35,7 +49,8 @@
         fenix.packages.${system}.targets."x86_64-linux-android".stable.rust-std
       ];
       sdk = android.androidsdk;
-    in {
+    in
+    {
       devShells.${system}.default = pkgs.mkShell {
         packages = [
           rust

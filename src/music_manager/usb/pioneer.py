@@ -7,11 +7,11 @@ import subprocess
 from pathlib import Path
 from typing import cast
 
-from paramiko import SFTPClient
-
 from ..formats.engine.performance import capture
 from ..model.performance import Snapshot, dumps, select
-from . import generation, sftp
+from . import generation
+from .delivery import StickState, pull
+from .executor import Executor
 from .generation import Entry, Generation, HashCache
 
 DATABASES = tuple(
@@ -32,11 +32,11 @@ def inspect(tree: Path) -> dict[tuple[str, ...], tuple[object, ...]]:
 
 
 def inspect_stick(
-    client: SFTPClient, state: sftp.StickState, tree: Path
+    executor: Executor, state: StickState, tree: Path
 ) -> dict[tuple[str, ...], tuple[object, ...]]:
     for name in DATABASES[1:]:
         try:
-            pulled = sftp.pull(client, state, name)
+            pulled = pull(executor, state, name)
         except FileNotFoundError:
             continue
         target = tree / name

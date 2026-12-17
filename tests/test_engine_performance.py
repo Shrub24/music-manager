@@ -287,7 +287,8 @@ def test_rekordbox_xml_exports_selected_engine_grid_cues_and_playlist(tmp_path: 
         )
     config = tmp_path / "usb.toml"
     config.write_text(
-        f'[usb]\nlibrary = "{library}"\noutput_dir = "{tmp_path / "out"}"\nplaylist_root = "Sync"\n'
+        f'[usb]\nlibrary = "{library}"\noutput_dir = "{tmp_path / "out"}"\n'
+        f'state_dir = "{tmp_path / "state"}"\nplaylist_root = "Sync"\n'
     )
     output = tmp_path / "reference.xml"
     result = CliRunner().invoke(

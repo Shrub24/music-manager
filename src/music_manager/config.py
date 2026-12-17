@@ -118,6 +118,7 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH) -> AppConfig:
 class UsbConfig:
     library: Path
     output_dir: Path
+    state_dir: Path
     playlist_root: str | None
     formats: tuple[str, ...]
 
@@ -128,7 +129,6 @@ class UsbDeviceConfig:
     user: str
     key_file: Path
     known_hosts: Path
-    state_dir: Path
     port: int = 22
 
 
@@ -168,8 +168,9 @@ def load_usb_config(path: Path, selected: list[str] | None = None) -> UsbConfig:
     table = _require_table(_read_toml(path), "usb")
     library = _optional_path(table, "library", "usb")
     output_dir = _optional_path(table, "output_dir", "usb")
-    if library is None or output_dir is None:
-        raise ConfigError("[usb] requires library and output_dir")
+    state_dir = _optional_path(table, "state_dir", "usb")
+    if library is None or output_dir is None or state_dir is None:
+        raise ConfigError("[usb] requires library, output_dir and state_dir")
     formats = table.get("formats", list(USB_FORMATS))
     if (
         not isinstance(formats, list)
@@ -182,6 +183,7 @@ def load_usb_config(path: Path, selected: list[str] | None = None) -> UsbConfig:
     return UsbConfig(
         library,
         output_dir,
+        state_dir,
         _optional_string(table, "playlist_root", "usb"),
         tuple(f for f in USB_FORMATS if f in (selected or formats)),
     )
@@ -190,7 +192,7 @@ def load_usb_config(path: Path, selected: list[str] | None = None) -> UsbConfig:
 def load_usb_device_config(path: Path) -> UsbDeviceConfig:
     section = "usb.device"
     table = _usb_table(path, "device")
-    keys = ("host", "user", "key_file", "known_hosts", "state_dir")
+    keys = ("host", "user", "key_file", "known_hosts")
     values = {key: _optional_string(table, key, section) for key in keys}
     missing = [key for key in keys if values[key] is None]
     if missing:
@@ -204,7 +206,6 @@ def load_usb_device_config(path: Path) -> UsbDeviceConfig:
         user=text["user"],
         key_file=Path(text["key_file"]).expanduser(),
         known_hosts=Path(text["known_hosts"]).expanduser(),
-        state_dir=Path(text["state_dir"]).expanduser(),
         port=port,
     )
 
