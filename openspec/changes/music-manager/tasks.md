@@ -1,12 +1,12 @@
 ## 1. Rename
 
 - [x] 1.1 Rename package, CLI, flake outputs, NixOS module, units, docs and live OpenSpec specs to music-manager; keep archived changes unchanged.
-- [ ] 1.2 Update nix-homelab input, option and unit references; verify home-forge builds.
+- [x] 1.2 Update nix-homelab input, option and unit references; verify home-forge builds.
 - [ ] 1.3 Rename the GitHub repository (operator step) and point the homelab input at it.
 
 ## 2. Feasibility spike
 
-- [ ] 2.1 Build `spikes/tauri-android` (APK and Linux) with the storage, persistence and transfer checks.
+- [x] 2.1 Build `spikes/tauri-android` (APK and Linux) with the storage, persistence and transfer checks.
 - [ ] 2.2 Run the checks on the phone with a stick attached; record the report and decide Tauri or Flutter.
 
 ## 3. Delivery plans and runs
