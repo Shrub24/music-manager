@@ -1,0 +1,20 @@
+# build outputs and tool caches (kept out of the repo tree)
+target/
+dist/
+result
+result-*
+node_modules/
+.gradle/
+local.properties
+*.apk
+*.aab
+*.keystore
+.tauri/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/build/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/app/tauri.properties
+src-tauri/gen/android/app/src/main/jniLibs/
+src-tauri/gen/android/local.properties
+src-tauri/gen/android/.idea/
+src-tauri/gen/schemas/

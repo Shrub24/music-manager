@@ -1,0 +1,59 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+body {
+  margin: 0;
+  padding: 1rem;
+}
+main {
+  max-width: 70rem;
+  margin: 0 auto;
+}
+h1 {
+  font-size: 1.3rem;
+}
+h2 {
+  font-size: 1rem;
+  margin: 1rem 0 0.4rem;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin: 0.6rem 0;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1 1 18rem;
+  font-size: 0.85rem;
+}
+input {
+  padding: 0.45rem;
+  font: inherit;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+button {
+  padding: 0.5rem 0.7rem;
+  font: inherit;
+}
+pre {
+  background: #1113;
+  padding: 0.7rem;
+  overflow: auto;
+  max-height: 22rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.8rem;
+}
+.muted {
+  opacity: 0.7;
+  font-size: 0.85rem;
+}

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Android Spike</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Android capability spike</h1>
+      <p id="device" class="muted">loading device info…</p>
+
+      <section class="row">
+        <label>Volume / directory
+          <input id="path" placeholder="/storage/XXXX-XXXX (or any directory on desktop)" />
+        </label>
+      </section>
+
+      <section class="row">
+        <label>Download URL
+          <input id="url" placeholder="http://home-forge:8000/test-256m.bin" />
+        </label>
+        <label>Forced abort after (MiB)
+          <input id="abort" type="number" value="8" min="1" />
+        </label>
+      </section>
+
+      <section class="buttons">
+        <button id="access-status">1. All-files access status</button>
+        <button id="access-request">1b. Request all-files access</button>
+        <button id="mounts">2. Storage mounts + free space</button>
+        <button id="io">3. 64 MiB write/rename/verify + Engine DB</button>
+        <button id="download">4. Resumable download (foreground service)</button>
+        <button id="recheck">5. Recheck (after replug / restart)</button>
+        <button id="save">Save + show JSON report</button>
+        <button id="copy">Copy report</button>
+        <button id="share" hidden>Share report</button>
+      </section>
+
+      <section>
+        <h2>Results</h2>
+        <pre id="log"></pre>
+      </section>
+
+      <section>
+        <h2>JSON report</h2>
+        <pre id="report"></pre>
+      </section>
+    </main>
+    <script src="main.js"></script>
+  </body>
+</html>

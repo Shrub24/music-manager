@@ -1,0 +1,22 @@
+# documented entry points; run inside `nix develop`
+desktop:
+    cd src-tauri && cargo run
+
+desktop-build:
+    cd src-tauri && cargo build
+
+# one-time: generate the Android Gradle project (gen/android is then checked in)
+android-init:
+    cargo tauri android init --skip-targets-install
+
+# debug APK for a physical arm64 phone
+apk:
+    cargo tauri android build --debug --apk --target aarch64
+
+# debug APK for an x86_64 emulator
+apk-emulator:
+    cargo tauri android build --debug --apk --target x86_64
+
+# serve a Range-capable test file locally
+serve-test:
+    python3 scripts/range_server.py 8000 .
