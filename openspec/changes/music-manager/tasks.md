@@ -7,7 +7,7 @@
 ## 2. Feasibility spike
 
 - [x] 2.1 Build `spikes/tauri-android` (APK and Linux) with the storage, persistence and transfer checks.
-- [ ] 2.2 Run the checks on the phone with a stick attached; record the report and decide Tauri or Flutter.
+- [x] 2.2 Run the checks on the phone with a stick attached; record the report and decide Tauri or Flutter. Tauri chosen: all-files access, stick listing from `/proc/mounts`, write/fsync/rename/SHA-256 and read-only `m.db` passed on the OnePlus (SDK 37, `/storage/4A21-0000`). Screen-off resumable download and replug persistence were not run; 5.3 covers them.
 
 ## 3. Delivery plans and runs
 
