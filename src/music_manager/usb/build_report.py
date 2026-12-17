@@ -3,6 +3,7 @@
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Literal
 
 from ..fs import write_atomic
 from . import generation
@@ -34,14 +35,18 @@ def published_name(output_dir: Path) -> str | None:
         return None
 
 
-def write(path: Path, started: str, finished: str, outcomes: list[Outcome]) -> None:
+def status(outcomes: list[Outcome]) -> Literal["succeeded", "partial", "failed"]:
     failed = sum(o.error is not None for o in outcomes)
+    return "failed" if failed == len(outcomes) else "partial" if failed else "succeeded"
+
+
+def write(path: Path, started: str, finished: str, outcomes: list[Outcome]) -> None:
     document = {
         "version": VERSION,
         "command": "usb build",
         "started": started,
         "finished": finished,
-        "status": "failed" if failed == len(outcomes) else "partial" if failed else "succeeded",
+        "status": status(outcomes),
         "formats": [asdict(outcome) for outcome in outcomes],
     }
     write_atomic(path, (json.dumps(document, indent=2) + "\n").encode())

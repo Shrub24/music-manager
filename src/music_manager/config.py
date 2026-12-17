@@ -138,7 +138,6 @@ USB_FORMATS = ("engine", "pioneer")
 @dataclass(frozen=True)
 class RefreshConfig:
     units: tuple[str, ...]
-    report_file: Path | None
     reports: dict[str, Path]
 
 
@@ -159,9 +158,15 @@ def load_refresh_config(path: Path) -> RefreshConfig:
     paths = {unit: Path(report) for unit, report in cast(dict[str, str], reports).items()}
     if paths.keys() - set(cast(list[str], units)):
         raise ConfigError("[refresh].reports names a unit not in [refresh].units")
-    return RefreshConfig(
-        tuple(cast(list[str], units)), _optional_path(table, "report_file", "refresh"), paths
-    )
+    return RefreshConfig(tuple(cast(list[str], units)), paths)
+
+
+def load_runs_dir(path: Path) -> Path:
+    """Resolve [runs].dir, the one root every recording command writes its runs under."""
+    directory = _optional_path(_require_table(_read_toml(path), "runs"), "dir", "runs")
+    if directory is None:
+        raise ConfigError("[runs] requires dir: the directory holding run records")
+    return directory
 
 
 def load_usb_config(path: Path, selected: list[str] | None = None) -> UsbConfig:

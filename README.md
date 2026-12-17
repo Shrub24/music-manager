@@ -74,7 +74,16 @@ database_path = "/path/to/Engine Library/Database2/m.db"  # existing Engine DJ 5
 track_path_prefix = ".."                            # optional, this is the default; prepended to store-relative paths when matching tracks
 check_base_path = "/path/to/music"                  # optional worker mount: file-missing warnings, and the source for inserting unknown tracks
 managed_root = "Playlist Sync"                      # optional, this is the default; the only playlist subtree export owns
+
+[runs]
+dir = "/var/lib/playlist-sync/runs"                  # required by refresh and the USB commands: where run records are written
 ```
+
+`refresh` and the USB commands record every action as a run: one directory per run under
+`[runs].dir` holding `request.json` (command, arguments, requester, start time), an
+append-only `events.jsonl` and the final `report.json`. A run directory without a report
+was interrupted. `music-manager usb push` previews and applies as separate runs; an apply
+run names the preview run it followed in `report.json`.
 
 > **Breaking migration (format-path-mappings):** the global `[library]` table is gone — move
 > `traktor_root` to `[nml].library_root` and `m3u_root` to `[m3u].library_root`. `[itunes].base_path`
@@ -212,7 +221,8 @@ settings. The job `format` is still required — it is passed to the CLI as
 the listed units in order and stops at the first failure. Each unit keeps its own identity
 and conflicts; a polkit rule lets the worker identity start only those units. USB build
 units write `build-report.json` in their output directory, attached to their step, so a
-format that failed while another published reports `partial`. `reportFile` records the run.
+format that failed while another published reports `partial`. Each run's request, event log
+and report go under `runsDir`.
 
 ```nix
 services.music-manager.refresh.dj = {
@@ -222,7 +232,6 @@ services.music-manager.refresh.dj = {
     "engine-dj-analysis.service"
     "music-manager-usb-build@dj.service"
   ];
-  reportFile = "/var/lib/playlist-sync/refresh.json";
 };
 ```
 
@@ -346,6 +355,9 @@ known_hosts = "~/.ssh/dj-usb-known-hosts"     # pins the device's host key
 - `usb push --root <path>` delivers the selected formats to the **same stick**. It previews
   by default; `--apply` copies changed files, then installs each format's databases.
   The host plans every operation first; an executor next to the stick carries the plan out.
+  Each invocation is a run under `[runs].dir`: the preview run writes the plan, and an
+  `--apply` run records the preview run and plan hash it followed (`previews` in its report)
+  alongside its own plan and per-operation results.
   `--local` treats `--root` as a stick mounted on this machine and uses the local executor;
   both transports keep their per-stick records under `[usb].state_dir`. Otherwise delivery
   runs over SFTP and
@@ -379,8 +391,8 @@ known_hosts = "~/.ssh/dj-usb-known-hosts"     # pins the device's host key
   exported database, not its audio files. After importing player edits, refresh the prepared
   exports before delivering again.
 - `usb review --root <path>` previews the stick's key, grid, hot cue and saved loop changes
-  as per-track diffs. `--diff` shows all eligible changes; `--report review.json` records
-  the full typed diff, including ignored main cues. With Engine closed, `--approve <code>`
+  as per-track diffs. `--diff` shows all eligible changes; the run report records the full
+  typed diff, including ignored main cues. With Engine closed, `--approve <code>`
   applies the eligible changes only if both databases still match the review. The next push
   may then replace that stick database.
 

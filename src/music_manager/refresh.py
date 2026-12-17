@@ -8,54 +8,44 @@ from time import monotonic, time
 from typing import cast
 
 from .config import RefreshConfig
-from .fs import write_atomic
-from .reporting import utc_now
-
-VERSION = 1
+from .runs import Run, RunStatus, StageStatus
 
 
 @dataclass(frozen=True)
 class Step:
     unit: str
-    status: str
+    status: StageStatus
     seconds: float
     detail: str | None = None
     report: dict[str, object] | None = None
 
 
-def run(config: RefreshConfig) -> tuple[str, list[Step]]:
-    started = utc_now()
+def run(config: RefreshConfig, record: Run) -> tuple[RunStatus, list[Step]]:
     steps: list[Step] = []
     for unit in config.units:
         if steps and steps[-1].status != "succeeded":
+            previous = steps[-1]
             steps.append(Step(unit, "skipped", 0.0))
+            with record.stage(unit) as stage:
+                stage.outcome("skipped", f"An earlier unit did not succeed: {previous.unit}")
             continue
         began, wall = monotonic(), time()
-        # A oneshot start returns when the unit finishes; its own conflicts still apply.
-        started_unit = subprocess.run(
-            ["systemctl", "start", unit], capture_output=True, text=True, check=False
-        )
-        report = _report(config.reports.get(unit), wall)
-        status = "succeeded" if started_unit.returncode == 0 else "failed"
-        if report is not None and report.get("status") == "partial":
-            status = "partial"
-        detail = None if status == "succeeded" else _detail(unit, started_unit.stderr)
-        steps.append(Step(unit, status, round(monotonic() - began, 1), detail, report))
-    outcome = _outcome(steps)
-    if config.report_file is not None:
-        document = {
-            "version": VERSION,
-            "command": "refresh",
-            "started": started,
-            "finished": utc_now(),
-            "status": outcome,
-            "steps": [step.__dict__ for step in steps],
-        }
-        write_atomic(config.report_file, (json.dumps(document, indent=2) + "\n").encode())
-    return outcome, steps
+        with record.stage(unit) as stage:
+            # A oneshot start returns when the unit finishes; its own conflicts still apply.
+            started_unit = subprocess.run(
+                ["systemctl", "start", unit], capture_output=True, text=True, check=False
+            )
+            report = _report(config.reports.get(unit), wall)
+            status: StageStatus = "succeeded" if started_unit.returncode == 0 else "failed"
+            if report is not None and report.get("status") == "partial":
+                status = "partial"
+            detail = None if status == "succeeded" else _detail(unit, started_unit.stderr)
+            stage.outcome(status, detail)
+            steps.append(Step(unit, status, round(monotonic() - began, 1), detail, report))
+    return _outcome(steps), steps
 
 
-def _outcome(steps: list[Step]) -> str:
+def _outcome(steps: list[Step]) -> RunStatus:
     statuses = {step.status for step in steps}
     if "failed" in statuses:
         return "failed"

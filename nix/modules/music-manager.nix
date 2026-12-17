@@ -250,11 +250,6 @@ let
         default = { };
         description = "JSON report written by a unit, attached to its step. USB build units are added automatically.";
       };
-      reportFile = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = null;
-        example = "/var/lib/playlist-sync/refresh.json";
-      };
     };
   };
   refreshUnits = lib.unique (
@@ -268,10 +263,10 @@ let
         usbName: usb: lib.nameValuePair "music-manager-usb-build@${usbName}.service" (usbBuildReport usb)
       ) usbExports;
       settings = toml.generate "music-manager-refresh-${name}.toml" {
+        runs.dir = cfg.runsDir;
         refresh = nonNull {
           inherit (refresh) units;
           reports = lib.filterAttrs (unit: _: lib.elem unit refresh.units) builds // refresh.reports;
-          report_file = refresh.reportFile;
         };
       };
     in
@@ -291,6 +286,7 @@ let
   usbConfig =
     name: usb:
     toml.generate "music-manager-usb-${name}.toml" {
+      runs.dir = cfg.runsDir;
       usb = nonNull usb;
     };
   usbBuildService =
@@ -592,6 +588,13 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = "Existing groups added to every generated job.";
+    };
+
+    runsDir = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/lib/playlist-sync/runs";
+      example = "/var/lib/playlist-sync/runs";
+      description = "Directory where refresh and USB actions record their runs (request, event log and final report), one subdirectory per run.";
     };
 
     states = lib.mkOption {

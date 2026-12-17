@@ -10,7 +10,7 @@ import uuid
 from contextlib import closing, nullcontext
 from dataclasses import replace
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from engine_blobs import REAL_BEAT_DATA, REAL_LOOPS, REAL_QUICK_CUES
@@ -19,6 +19,7 @@ from stick import RecordingStick
 from typer.testing import CliRunner, Result
 
 from music_manager import cli
+from music_manager import runs as runs_module
 from music_manager.config import UsbConfig
 from music_manager.formats.engine import usb
 from music_manager.formats.engine.performance import (
@@ -198,6 +199,7 @@ def test_build_publishes_engine_when_pioneer_fails_and_reports_both(
     output = tmp_path / "exports"
     config = tmp_path / "usb.toml"
     config.write_text(
+        f'[runs]\ndir = "{tmp_path / "runs"}"\n'
         f'[usb]\nlibrary = "{library.path}"\noutput_dir = "{output}"\n'
         f'state_dir = "{tmp_path / "state"}"\nplaylist_root = "Sync"\n'
     )
@@ -220,6 +222,12 @@ def test_build_publishes_engine_when_pioneer_fails_and_reports_both(
     assert by_format["engine"]["error"] is None
     assert by_format["pioneer"]["generation"] is None
     assert "Pls Stop.opus" in by_format["pioneer"]["error"]
+
+    _, recorded = _latest_run(tmp_path / "runs")
+    assert recorded["status"] == "partial"
+    assert [stage["status"] for stage in recorded["stages"]] == ["succeeded", "failed"]
+    assert recorded["stages"][1]["detail"] == "07 Pls Stop.opus: unsupported codec"
+    assert recorded["payload"]["formats"] == document["formats"]
 
 
 def test_prepared_start_is_previewed_and_projected_only_to_the_stick(tmp_path: Path) -> None:
@@ -351,6 +359,14 @@ class _Harness:
 def stick(raw_stick: tuple[RecordingStick, Path]) -> tuple[_Harness, Path]:
     client, root = raw_stick
     return _Harness(client, root), root
+
+
+def _latest_run(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The newest run's request and report."""
+    (newest, *_) = runs_module.list_runs(root)
+    record = runs_module.load_run(root, newest.id)
+    assert record.request is not None and record.report is not None
+    return dict(record.request), dict(record.report)
 
 
 def _state(stick: _Harness, root: Path, tmp_path: Path) -> StickState:
@@ -632,6 +648,7 @@ def test_a_stick_delivered_locally_is_recognised_over_ssh(
     _build(library, output / "engine")
     config = tmp_path / "usb.toml"
     config.write_text(
+        f'[runs]\ndir = "{tmp_path / "runs"}"\n'
         f'[usb]\nlibrary = "{library.path}"\noutput_dir = "{output}"\n'
         f'state_dir = "{tmp_path / "state"}"\nplaylist_root = "Sync"\nformats = ["engine"]\n'
         '[usb.device]\nhost = "unused"\nuser = "unused"\n'
@@ -735,6 +752,7 @@ def test_review_and_approve_an_unmarked_stick(
     digest = hashlib.sha256(original).hexdigest()
     config = tmp_path / "usb.toml"
     config.write_text(
+        f'[runs]\ndir = "{tmp_path / "runs"}"\n'
         f'[usb]\nlibrary = "{library.path}"\noutput_dir = "{output}"\n'
         f'state_dir = "{tmp_path / "state"}"\n'
         '[usb.device]\nhost = "unused"\nuser = "unused"\n'
@@ -760,12 +778,13 @@ def test_review_and_approve_an_unmarked_stick(
             ],
         )
 
-    report = tmp_path / "review.json"
-    result = run("review", "--diff", "--report", str(report))
+    result = run("review", "--diff")
     assert result.exit_code == 0, result.output
     assert "1 main cues ignored" in result.output
     assert "Main cue:" not in result.output
-    changes = json.loads(report.read_text())["changes"]
+    _, reviewed = _latest_run(tmp_path / "runs")
+    assert reviewed["status"] == "succeeded"
+    changes = reviewed["payload"]["changes"]
     (main,) = [entry for entry in changes if entry["field"] == "main_cue"]
     assert main["device"] == 0.0 and main["selected"] is False
     assert library.database.read_bytes() == before
@@ -774,6 +793,10 @@ def test_review_and_approve_an_unmarked_stick(
     result = run("review", "--approve", code)
     assert result.exit_code == 0, result.output
     assert digest in result.output
+    _, approved = _latest_run(tmp_path / "runs")
+    assert approved["payload"]["applied"] is True
+    assert approved["stages"][0]["stage"] == "approve"
+    assert approved["stages"][0]["counters"] == {"applied": 2}
     after = usb.review(library.path, database)
     assert after.selected == ()
     assert [change.field for change in after.changes] == ["main_cue"]
@@ -786,10 +809,16 @@ def test_review_and_approve_an_unmarked_stick(
     audio.parent.mkdir(parents=True)
     audio.write_bytes(b"one")
     assert run("push", "--format", "engine").exit_code != 0
+    _, refused = _latest_run(tmp_path / "runs")
+    assert refused["status"] == "refused"
+    assert "not the one last installed" in refused["error"]["message"]
     result = run("push", "--format", "engine", "--reviewed", digest)
     assert result.exit_code == 0, result.output
     assert not (root / MARKER).exists()
     assert database.read_bytes() == original
+    request, preview = _latest_run(tmp_path / "runs")
+    assert request["arguments"]["apply"] is False
+    assert (tmp_path / "runs" / str(preview["run"]) / "plan-engine.json").is_file()
 
     def forbidden_scan(_: SFTPClient, command: str, stdin: bytes) -> str:
         if any(
@@ -805,6 +834,10 @@ def test_review_and_approve_an_unmarked_stick(
         patch.setattr(ssh_delivery, "_remote_command", forbidden_scan)
         result = run("push", "--format", "engine", "--reviewed", digest, "--apply")
         assert result.exit_code == 0, result.output
+        request, applied = _latest_run(tmp_path / "runs")
+        assert request["arguments"]["apply"] is True
+        assert applied["previews"]["engine"]["run"] == preview["run"]
+        assert applied["previews"]["engine"]["plan_sha256"]
         result = run("push", "--format", "engine")
         assert result.exit_code == 0 and "files=0 bytes=0" in result.output
     assert (root / MARKER).is_file()

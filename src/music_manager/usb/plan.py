@@ -6,6 +6,7 @@ order, so the operation order is the install order and database installs come la
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from dataclasses import dataclass
@@ -149,6 +150,15 @@ class DeliveryPlan:
             indent=2,
             sort_keys=True,
         )
+
+    def digest(self) -> str:
+        """SHA-256 of the plan's decisions, independent of any recorded results."""
+        decisions = {
+            "stick": None if self.stick is None else str(self.stick),
+            "databases": dict(self.databases),
+            "operations": [operation.to_json() for operation in self.operations],
+        }
+        return hashlib.sha256(json.dumps(decisions, sort_keys=True).encode()).hexdigest()
 
     @classmethod
     def from_json(cls, text: str) -> DeliveryPlan:

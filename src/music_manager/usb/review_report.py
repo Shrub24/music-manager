@@ -1,6 +1,5 @@
 """Human and JSON views of the same Engine USB review."""
 
-import json
 from collections import Counter
 from dataclasses import asdict
 from itertools import groupby
@@ -10,7 +9,6 @@ from typing import cast
 import typer
 
 from ..formats.engine.usb import Review
-from ..fs import write_atomic
 from ..model.performance import Cue, GridMarker, Key, Loop
 
 _LABELS = {"key": "Key", "grid": "Beat grid", "hot_cues": "Hot cue", "loops": "Saved loop"}
@@ -92,18 +90,19 @@ def show(review: Review, *, full: bool, applied: bool) -> None:
         )
 
 
-def write_review(path: Path, review: Review) -> None:
+def document(review: Review, *, applied: bool = False) -> dict[str, object]:
+    """The full typed diff, including ignored main cues, for the run report."""
     changes: list[dict[str, object]] = []
     for change in review.changes:
         entry = asdict(change)
         entry["ref"]["database"] = str(change.ref.database)
         entry["selected"] = change.field != "main_cue"
         changes.append(entry)
-    report = {
+    return {
         "version": 1,
+        "applied": applied,
         "engine_sha256": review.engine_sha256,
         "stick_sha256": review.stick_sha256,
         "approval": review.approval,
         "changes": changes,
     }
-    write_atomic(path, (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode())

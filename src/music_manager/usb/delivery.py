@@ -30,6 +30,7 @@ class PushResult:
     audio_missing: int
     audio_changed: int
     audio_copied: int
+    plan: DeliveryPlan | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,14 @@ class StickState:
     def accepted(self) -> str | None:
         record = self.path / "reviewed"
         return record.read_text() if record.is_file() else None
+
+    def save_preview(self, document: Mapping[str, object]) -> None:
+        """Remember the last preview run's plan so its apply can name it."""
+        _write(self.path / "preview.json", json.dumps(dict(document)).encode())
+
+    def preview(self) -> dict[str, object] | None:
+        path = self.path / "preview.json"
+        return None if not path.is_file() else cast(dict[str, object], json.loads(path.read_text()))
 
     def database(self, sha256: str) -> Path:
         return self.path / "databases" / f"{sha256}.db"
@@ -333,7 +342,7 @@ def push(
     if register is not None:
         state = register()
     plan = execute(executor, plan, state, generation, progress=progress)
-    return replace(preview, applied=bool(preview.files))
+    return replace(preview, applied=bool(preview.files), plan=plan)
 
 
 def _audio_cache(generation: Generation) -> dict[str, str]:
@@ -366,6 +375,7 @@ def _result(plan: DeliveryPlan) -> PushResult:
         plan.audio.missing,
         plan.audio.changed,
         plan.audio.copied,
+        plan,
     )
 
 

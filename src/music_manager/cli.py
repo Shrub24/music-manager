@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from dataclasses import asdict
 from pathlib import Path
 from time import monotonic
 from typing import cast
@@ -14,6 +16,7 @@ from typing import cast
 import typer
 
 from . import refresh as refresh_workflow
+from . import runs
 from .config import (
     DEFAULT_CONFIG_PATH,
     AppConfig,
@@ -24,6 +27,7 @@ from .config import (
     apply_import_overrides,
     load_config,
     load_refresh_config,
+    load_runs_dir,
     load_usb_config,
     load_usb_device_config,
 )
@@ -39,7 +43,7 @@ from .reporting import utc_now, write_run_report
 from .services import run_export, run_import
 from .usb import build_report, generation, pioneer, review_report, sftp, terminal
 from .usb.delivery import StickState, pull, push
-from .usb.executor import Executor, LocalExecutor, stick_lock
+from .usb.executor import DeliveryError, Executor, LocalExecutor, stick_lock
 from .usb.manager import OPERATION_ERRORS, Connect, Manager
 from .usb.sftp import SshExecutor
 
@@ -60,10 +64,24 @@ def refresh_command(config: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config")
     """Run the configured refresh units in order; stop at the first failure."""
     try:
         settings = load_refresh_config(config)
+        with runs.begin(
+            load_runs_dir(config),
+            "refresh",
+            {"config": str(config), "units": list(settings.units)},
+            requester=_requester(),
+            next_action="Fix the failing unit, then run refresh again.",
+        ) as run:
+            outcome, steps = refresh_workflow.run(settings, run)
+            run.finish(
+                outcome,
+                payload={"steps": [step.__dict__ for step in steps]},
+                next_action=None
+                if outcome == "succeeded"
+                else "Fix the failing unit, then run refresh again.",
+            )
     except ConfigError as exc:
         typer.echo(f"ERROR code=config_error detail={exc}", err=True)
         raise typer.Exit(code=1) from exc
-    outcome, steps = refresh_workflow.run(settings)
     for step in steps:
         line = f"STEP unit={step.unit} status={step.status} seconds={step.seconds}"
         typer.echo(line + (f" detail={step.detail}" if step.detail else ""))
@@ -296,7 +314,7 @@ def usb_build(
 
     A failed format keeps its previous generation and does not stop the others."""
 
-    def run() -> list[build_report.Outcome]:
+    def build(run: runs.Run) -> list[build_report.Outcome]:
         settings = load_usb_config(config, formats)
         outcomes: list[build_report.Outcome] = []
         with generation.lock(settings.output_dir):
@@ -307,20 +325,43 @@ def usb_build(
                 began = monotonic()
                 built: str | None = None
                 error: str | None = None
-                try:
-                    built = (
-                        usb.build(*args).generation if name == "engine" else pioneer.build(*args)
-                    ).path.name
-                except OPERATION_ERRORS as exc:
-                    error = str(exc)
+                with run.stage(f"build {name}") as stage:
+                    try:
+                        built = (
+                            usb.build(*args).generation
+                            if name == "engine"
+                            else pioneer.build(*args)
+                        ).path.name
+                    except OPERATION_ERRORS as exc:
+                        error = str(exc)
+                        stage.outcome("failed", error)
+                        stage.error(error, code=type(exc).__name__)
                 seconds = round(monotonic() - began, 1)
                 outcome = build_report.Outcome(name, previous, built, error, seconds)
                 outcomes.append(outcome)
                 typer.echo(outcome.summary())
         return outcomes
 
+    def record(run: runs.Run) -> list[build_report.Outcome]:
+        outcomes = build(run)
+        status = build_report.status(outcomes)
+        run.finish(
+            status,
+            payload={"formats": [asdict(outcome) for outcome in outcomes]},
+            counters={
+                "formats": len(outcomes),
+                "failed": sum(outcome.error is not None for outcome in outcomes),
+            },
+            next_action=None
+            if status == "succeeded"
+            else "Fix the failing format, then build again.",
+        )
+        return outcomes
+
     started = utc_now()
-    outcomes = _usb_step(run)
+    outcomes = _usb_step(
+        lambda: _recorded(config, "usb build", {"config": str(config), "formats": formats}, record)
+    )
     if report_file is not None:
         build_report.write(report_file, started, utc_now(), outcomes)
     if any(outcome.error is not None for outcome in outcomes):
@@ -362,11 +403,14 @@ def usb_push(
 ) -> None:
     """Send the selected libraries to the same stick, databases last."""
 
-    def run() -> None:
+    def deliver(run: runs.Run) -> None:
         settings = load_usb_config(config, formats)
         if "engine" not in settings.formats and (reviewed is not None or rescan):
             raise ConfigError("--reviewed and --rescan apply only to Engine")
         connect = _usb_target(settings, config, root, local)
+        artifacts: dict[str, str] = {}
+        previews: dict[str, object] = {}
+        counters = {"files": 0, "bytes": 0}
         with generation.lock(settings.output_dir):
             exports = {
                 name: generation.current(settings.output_dir / name) for name in settings.formats
@@ -380,41 +424,79 @@ def usb_push(
                     return StickState(settings.state_dir, stick, format_name)
 
                 for name, export in exports.items():
-                    state = StickState(settings.state_dir, stick, name)
-                    if name == "engine":
-                        try:
-                            pulled = pull(executor, state, usb.DATABASE)
-                        except FileNotFoundError:
-                            pass
-                        else:
-                            export = usb.adopt(export, pulled.snapshot, state.path / "adopted")
-                    result = push(
-                        executor,
-                        export,
-                        state,
-                        apply=apply,
-                        reviewed=reviewed,
-                        rescan=rescan,
-                        register=(lambda: register(name)) if stick is None else None,
-                    )
-                    for path in result.files if files else ():
-                        typer.echo(path)
-                    for group, count in Counter(p.split("/")[0] for p in result.files).items():
-                        typer.echo(f"  {group}: {count} files")
-                    if name == "engine":
-                        typer.echo(
-                            f"Audio: {result.audio_reused} verified/reused, "
-                            f"{result.audio_missing} missing, {result.audio_changed} changed, "
-                            f"{result.audio_copied} copied on the stick"
+                    with run.stage(f"deliver {name}") as stage:
+                        state = StickState(settings.state_dir, stick, name)
+                        preview = state.preview() if apply else None
+                        if name == "engine":
+                            try:
+                                pulled = pull(executor, state, usb.DATABASE)
+                            except FileNotFoundError:
+                                pass
+                            else:
+                                export = usb.adopt(export, pulled.snapshot, state.path / "adopted")
+                        result = push(
+                            executor,
+                            export,
+                            state,
+                            apply=apply,
+                            reviewed=reviewed,
+                            rescan=rescan,
+                            register=(lambda: register(name)) if stick is None else None,
+                            progress=lambda label, sent, total: stage.progress(sent, total, label),
                         )
-                    typer.echo(
-                        f"SUMMARY format={name} files={len(result.files)} bytes={result.bytes} "
-                        f"applied={str(result.applied).lower()}"
-                    )
+                        for path in result.files if files else ():
+                            typer.echo(path)
+                        for group, count in Counter(p.split("/")[0] for p in result.files).items():
+                            typer.echo(f"  {group}: {count} files")
+                        if name == "engine":
+                            typer.echo(
+                                f"Audio: {result.audio_reused} verified/reused, "
+                                f"{result.audio_missing} missing, {result.audio_changed} changed, "
+                                f"{result.audio_copied} copied on the stick"
+                            )
+                        typer.echo(
+                            f"SUMMARY format={name} files={len(result.files)} bytes={result.bytes} "
+                            f"applied={str(result.applied).lower()}"
+                        )
+                        stage.count(files=len(result.files), bytes=result.bytes)
+                        counters["files"] += len(result.files)
+                        counters["bytes"] += result.bytes
+                        if result.plan is not None:
+                            plan = result.plan
+                            artifacts[name] = run.artifact(f"plan-{name}.json", plan.to_json())
+                            if not apply:
+                                state.save_preview(
+                                    {
+                                        "version": 1,
+                                        "run": run.id,
+                                        "databases": dict(plan.databases),
+                                        "plan_sha256": plan.digest(),
+                                    }
+                                )
+                            elif preview is not None:
+                                previews[name] = preview
+        run.finish("succeeded", counters=counters, artifacts=artifacts, previews=previews)
         if apply:
             typer.echo("Delivery complete. Stop the SFTP server, then eject the drive.")
 
-    _usb_step(run)
+    _usb_step(
+        lambda: _recorded(
+            config,
+            "usb push",
+            {
+                "root": root,
+                "formats": formats,
+                "local": local,
+                "apply": apply,
+                "files": files,
+                "rescan": rescan,
+                "reviewed": reviewed,
+            },
+            deliver,
+            refused=(DeliveryError,),
+            next_action="Review the stick database and preview again.",
+        )
+    )
 
 
 @usb_app.command(name="manage")
@@ -442,33 +524,47 @@ def usb_review(
     ),
     config: Path = typer.Option(DEFAULT_CONFIG_PATH, "--config"),
     diff: bool = typer.Option(False, "--diff", help="Show all eligible changes"),
-    report: Path | None = typer.Option(None, "--report", help="Write the full JSON diff"),
 ) -> None:
     """Review stick edits or apply them, excluding the main cue."""
 
-    def run() -> usb.Review:
+    def review(run: runs.Run) -> usb.Review:
         engine = load_usb_config(config, ["engine"])
         device = load_usb_device_config(config)
-        with sftp.session(device, engine.state_dir) as client:
-            executor = SshExecutor(client, root)
-            stick = executor.enter_stick(mark=False)
-            state = StickState(engine.state_dir, stick)
-            pulled = pull(executor, state, usb.DATABASE)
-            if approve is None:
-                return usb.review(engine.library, pulled.snapshot)
-            result = usb.apply_review(engine.library, pulled.snapshot, approve)
-            if stick is not None:
-                state.accept(pulled.sha256)
-            else:
-                typer.echo(
-                    "For the first push, confirm the existing Engine database with "
-                    f"--reviewed {pulled.sha256}."
-                )
-            return result
+        with run.stage("approve" if approve is not None else "review") as stage:
+            with sftp.session(device, engine.state_dir) as client:
+                executor = SshExecutor(client, root)
+                stick = executor.enter_stick(mark=False)
+                state = StickState(engine.state_dir, stick)
+                pulled = pull(executor, state, usb.DATABASE)
+                if approve is None:
+                    result = usb.review(engine.library, pulled.snapshot)
+                    stage.count(changes=len(result.changes), selected=len(result.selected))
+                    return result
+                result = usb.apply_review(engine.library, pulled.snapshot, approve)
+                if stick is not None:
+                    state.accept(pulled.sha256)
+                else:
+                    typer.echo(
+                        "For the first push, confirm the existing Engine database with "
+                        f"--reviewed {pulled.sha256}."
+                    )
+                stage.count(applied=len(result.selected))
+                return result
 
-    result = _usb_step(run)
-    if report is not None:
-        _usb_step(lambda: review_report.write_review(report, result))
+    def record(run: runs.Run) -> usb.Review:
+        result = review(run)
+        run.finish("succeeded", payload=review_report.document(result, applied=approve is not None))
+        return result
+
+    result = _usb_step(
+        lambda: _recorded(
+            config,
+            "usb review",
+            {"root": root, "approve": approve, "diff": diff},
+            record,
+            next_action="Reopen Sync Manager and run usb review again.",
+        )
+    )
     review_report.show(result, full=diff, applied=approve is not None)
 
 
@@ -481,6 +577,32 @@ def _usb_step[T](step: Callable[[], T]) -> T:
     except Exception as exc:
         typer.echo(f"ERROR code=usb_failed detail={exc}", err=True)
         raise typer.Exit(code=1) from exc
+
+
+def _requester() -> str | None:
+    """Who started the run, when the environment knows (systemd sets neither)."""
+    return os.environ.get("SUDO_USER") or os.environ.get("USER") or None
+
+
+def _recorded[T](
+    config: Path,
+    command: str,
+    arguments: dict[str, object],
+    work: Callable[[runs.Run], T],
+    *,
+    refused: tuple[type[BaseException], ...] = (),
+    next_action: str | None = None,
+) -> T:
+    """Record one operator action as a run; its failures still reach the caller."""
+    with runs.begin(
+        load_runs_dir(config),
+        command,
+        arguments,
+        requester=_requester(),
+        refused=refused,
+        next_action=next_action,
+    ) as run:
+        return work(run)
 
 
 def _run(

@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from typer.testing import CliRunner
 
+from music_manager import runs
 from music_manager.cli import app
 
 UNITS = ("fetch.service", "import.service", "analysis.service", "build.service")
@@ -27,10 +29,22 @@ def _config(tmp_path: Path, build_report: Path) -> Path:
     config = tmp_path / "refresh.toml"
     units = ", ".join(f'"{unit}"' for unit in UNITS)
     config.write_text(
-        f'[refresh]\nunits = [{units}]\nreport_file = "{tmp_path / "refresh.json"}"\n'
+        f'[runs]\ndir = "{tmp_path / "runs"}"\n'
+        f"[refresh]\nunits = [{units}]\n"
         f'[refresh.reports]\n"build.service" = "{build_report}"\n'
     )
     return config
+
+
+def _report(tmp_path: Path) -> dict[str, Any]:
+    (newest, *_) = runs.list_runs(tmp_path / "runs")
+    record = runs.load_run(tmp_path / "runs", newest.id)
+    assert record.report is not None
+    return dict(record.report)
+
+
+def _payload(report: dict[str, Any]) -> dict[str, Any]:
+    return cast(dict[str, Any], report["payload"])
 
 
 def test_refresh_stops_at_a_failed_step_and_reports_why(
@@ -54,15 +68,17 @@ def test_refresh_stops_at_a_failed_step_and_reports_why(
         "import.service",
         "analysis.service",
     ]
-    report = json.loads((tmp_path / "refresh.json").read_text())
+    report = _report(tmp_path)
     assert report["status"] == "failed"
-    assert [step["status"] for step in report["steps"]] == [
+    stages = cast(list[dict[str, object]], report["stages"])
+    assert [stage["status"] for stage in stages] == [
         "succeeded",
         "succeeded",
         "failed",
         "skipped",
     ]
-    assert report["steps"][2]["detail"] == "result=exit-code; Job failed: VM stopped"
+    assert stages[2]["detail"] == "result=exit-code; Job failed: VM stopped"
+    assert stages[3]["stage"] == "build.service"
 
 
 def test_refresh_reports_a_partial_build_with_its_formats(
@@ -87,8 +103,10 @@ def test_refresh_reports_a_partial_build_with_its_formats(
     assert result.exit_code == 1
     assert "format=pioneer failed previous=p1 detail=opus" in result.output
     assert "SUMMARY status=partial" in result.output
-    report = json.loads((tmp_path / "refresh.json").read_text())
-    assert report["steps"][-1]["report"]["formats"][0]["generation"] == "g2"
+    report = _report(tmp_path)
+    assert report["status"] == "partial"
+    formats = _payload(report)["steps"][-1]["report"]["formats"]
+    assert formats[0]["generation"] == "g2"
 
 
 def test_refresh_ignores_a_report_left_by_an_earlier_run(
@@ -101,4 +119,15 @@ def test_refresh_ignores_a_report_left_by_an_earlier_run(
     result = CliRunner().invoke(app, ["refresh", "--config", str(_config(tmp_path, build))])
 
     assert result.exit_code == 0, result.output
-    assert json.loads((tmp_path / "refresh.json").read_text())["steps"][-1]["report"] is None
+    assert _payload(_report(tmp_path))["steps"][-1]["report"] is None
+
+
+def test_refresh_requires_a_runs_directory(tmp_path: Path) -> None:
+    config = tmp_path / "refresh.toml"
+    config.write_text('[refresh]\nunits = ["fetch.service"]\n')
+
+    result = CliRunner().invoke(app, ["refresh", "--config", str(config)])
+
+    assert result.exit_code == 1
+    assert "ERROR code=config_error" in result.output
+    assert not (tmp_path / "runs").exists()

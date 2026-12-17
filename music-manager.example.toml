@@ -3,6 +3,11 @@
 # Each format owns its library root in its own section; commands require only
 # the fields of the formats they select.
 
+[runs]
+# Root for run records, required by `refresh` and the USB commands.
+# Each run gets a directory holding request.json, an append-only events.jsonl and report.json.
+dir = "/var/lib/playlist-sync/runs"
+
 [store]
 # SQLite cache holding the imported playlist snapshot (rebuildable, safe to delete)
 # path = "~/.local/state/music-manager/store.db"

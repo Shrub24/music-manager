@@ -91,6 +91,8 @@
                         enable = true;
                         package = music-manager;
                         supplementaryGroups = [ "media" ];
+                        # Writable inside the build sandbox: the check runs the packaged refresh.
+                        runsDir = "/tmp/music-manager-runs";
                         states.library.path = "/var/lib/playlist-sync/library.db";
                         jobs = {
                           ingest = {
@@ -179,7 +181,6 @@
                             "music-manager-import@ingest.service"
                             "music-manager-usb-build@sc6000.service"
                           ];
-                          reportFile = "/var/lib/playlist-sync/refresh.json";
                         };
                       };
                     }
