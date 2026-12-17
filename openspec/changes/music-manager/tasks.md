@@ -22,7 +22,7 @@
 
 ## 5. App
 
-- [ ] 5.1 Mock up the DJ screens with the user.
+- [x] 5.1 Mock up the DJ screens with the user (one layout, Material dark, modern minimal).
 - [ ] 5.2 Build the app shell, the Rust executor passing the contract tests, and the DJ screens.
 - [ ] 5.3 Deliver to the live stick from the phone; confirm a repeat delivery transfers nothing.
 - [ ] 5.4 Remove SSH/SFTP delivery.
